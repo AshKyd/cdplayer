@@ -65,8 +65,13 @@ pub fn get_drive_speed(device: &str) -> Result<DriveSpeed, String> {
     let drive = open_drive(device)?;
     MEDIA_ORDER
         .into_iter()
-        .find_map(|media| {
-            read_speed(&drive, media).ok().map(|kb_per_second| DriveSpeed { media, kb_per_second, verified: true })
+        .find_map(|media| match read_speed(&drive, media) {
+            Ok(kb_per_second) => Some(DriveSpeed { media, kb_per_second, verified: true }),
+            // Expected for every media but the inserted one; logged so a drive that answers none can be told apart.
+            Err(error) => {
+                log::debug!("[drive-speed] {media:?} speed ioctl on {device}: {error}");
+                None
+            }
         })
         .ok_or_else(|| format!("{device} doesn't report a read speed (no CD, DVD or Blu-ray in it?)"))
 }

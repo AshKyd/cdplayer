@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { DriveSpeedController } from "./DriveSpeedController";
 import { MAX_DRIVE_SPEED, type DriveSpeed, type DriveSpeedCommands, type OpticalMedia } from "./driveSpeed";
 
-vi.spyOn(console, "debug").mockImplementation(() => {});
+const debugLog = vi.spyOn(console, "debug").mockImplementation(() => {});
+vi.spyOn(console, "warn").mockImplementation(() => {});
 
 interface FakeDriveOptions {
   media?: OpticalMedia;
@@ -57,6 +58,21 @@ describe("DriveSpeedController", () => {
     // 1x DVD (1350) is ignored, 2x (2700) rounds down to... nothing below 2770, so it is ignored too; 4x takes 2770.
     expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 1350, 2700, 5400]);
     expect(drive.currentKb()).toBe(2770);
+  });
+
+  it("logs why each rung was kept or passed over", async () => {
+    debugLog.mockClear();
+    const drive = fakeDrive({ supportedKb: [1350, 22160] });
+    const controller = new DriveSpeedController({ device: "/dev/disk4", commands: drive.commands });
+
+    // Needs 1800 KB/s, so the first rung is 2x (2700), which this drive rounds down to 1350: too low.
+    await controller.readSteady({ bytesPerSecond: 600_000 });
+
+    const rungLines = debugLog.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes("Steady rung tried"));
+    expect(rungLines[0]).toContain('"askedKb":2700');
+    expect(rungLines[0]).toContain('"result":"rounded too low"');
   });
 
   it("reuses the speed it found", async () => {

@@ -11,6 +11,7 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-start-dragging",
     "opener:default",
+    "log:default",
     "fs:allow-read-dir",
     "fs:allow-read-file",
     "fs:allow-exists"

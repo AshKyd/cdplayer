@@ -1,3 +1,4 @@
+import { createLogger } from "$lib/debugLog/debugLog";
 import {
   MAX_DRIVE_SPEED,
   ONE_X_KB_PER_SECOND,
@@ -24,8 +25,17 @@ const STEADY_LADDER = [1, 2, 4, 8, 16];
 
 type Mode = "fast" | "steady" | "default";
 
-const log = (message: string, details: Record<string, unknown>) =>
-  console.debug(JSON.stringify({ message, ...details }));
+/** Why a rung was kept or passed over, for the log. */
+const rungResult = ({ isAccepted, tookKb, fastKb }: { isAccepted: boolean; tookKb: number; fastKb: number }) => {
+  if (isAccepted) return "accepted";
+  return tookKb >= fastKb ? "ignored" : "rounded too low";
+};
+
+/**
+ * Verbose on purpose: drives differ in which speeds they take, and this is only hand-tested on one, so the debug
+ * log has to show every request, every rung tried and why it was kept or passed over.
+ */
+const log = createLogger("drive-speed");
 
 /**
  * Slows an optical drive down while a disc's files play, so it turns slowly and steadily instead of reading in
@@ -65,7 +75,8 @@ export class DriveSpeedController {
 
   /** Full speed, for the first read after a start, seek or underrun. */
   readFast(): Promise<void> {
-    if (this.#wantedMode === "fast") return this.#queue;
+    if (this.#wantedMode === "fast") return this.#skip("fast");
+    log.debug("Fast speed requested", { device: this.#device, from: this.#wantedMode });
     this.#wantedMode = "fast";
     return this.#enqueue(() => this.#setFast());
   }
@@ -73,7 +84,13 @@ export class DriveSpeedController {
   /** As slow as the drive allows for a file read at `bytesPerSecond`, with headroom. */
   readSteady({ bytesPerSecond }: { bytesPerSecond: number }): Promise<void> {
     const neededKb = Math.ceil((bytesPerSecond * STEADY_HEADROOM) / 1000);
-    if (this.#wantedMode === "steady" && neededKb <= this.#wantedSteadyKb) return this.#queue;
+    if (this.#wantedMode === "steady" && neededKb <= this.#wantedSteadyKb) return this.#skip("steady", { neededKb });
+    log.debug("Steady speed requested", {
+      device: this.#device,
+      from: this.#wantedMode,
+      bytesPerSecond,
+      neededKb,
+    });
     this.#wantedMode = "steady";
     this.#wantedSteadyKb = neededKb;
     return this.#enqueue(() => this.#setSteady(neededKb));
@@ -81,20 +98,27 @@ export class DriveSpeedController {
 
   /** Back to the drive's own (fastest) speed, for when playing stops or the app closes. */
   restore(): Promise<void> {
-    if (this.#wantedMode === "default") return this.#queue;
+    if (this.#wantedMode === "default") return this.#skip("default");
+    log.debug("Default speed requested", { device: this.#device, from: this.#wantedMode });
     this.#wantedMode = "default";
     return this.#enqueue(() => this.#setFast());
+  }
+
+  /** A request for the mode already set: nothing to send, since each change makes the drive re-spin. */
+  #skip(mode: Mode, details: Record<string, unknown> = {}): Promise<void> {
+    log.debug("Speed request skipped, already set", { device: this.#device, mode, ...details });
+    return this.#queue;
   }
 
   // ---- Drive calls ----
 
   #enqueue(task: () => Promise<void>): Promise<void> {
     this.#queue = this.#queue.then(async () => {
-      if (this.#isDisabled) return;
+      if (this.#isDisabled) return log.debug("Speed request dropped, control is off", { device: this.#device });
       await task().catch((error: unknown) => {
         // A drive that can't be asked now won't be asked later either: no more calls for this disc.
         this.#isDisabled = true;
-        log("Drive speed control turned off", {
+        log.warn("Drive speed control turned off", {
           device: this.#device,
           error: String(error),
         });
@@ -115,7 +139,7 @@ export class DriveSpeedController {
       media,
       kbPerSecond,
     });
-    log("Drive speed set", {
+    log.debug("Drive speed set", {
       device: this.#device,
       asked: kbPerSecond,
       ...speed,
@@ -129,8 +153,13 @@ export class DriveSpeedController {
 
   async #setSteady(neededKb: number): Promise<void> {
     // A speed already found for at least this need is reused as is.
-    if (this.#steady && neededKb <= this.#steady.forNeededKb) return void (await this.#set(this.#steady.kbPerSecond));
-    if (this.#hasNoSteadySpeed) return;
+    if (this.#steady && neededKb <= this.#steady.forNeededKb) {
+      log.debug("Reusing the steady speed found earlier", { device: this.#device, neededKb, ...this.#steady });
+      return void (await this.#set(this.#steady.kbPerSecond));
+    }
+    if (this.#hasNoSteadySpeed) {
+      return log.debug("No steady speed for this disc, staying fast", { device: this.#device, neededKb });
+    }
 
     // Full speed first if it hasn't been seen yet (the drive may still be slowed from an earlier run).
     if (this.#fastKb === null) await this.#setFast();
@@ -140,19 +169,30 @@ export class DriveSpeedController {
       (kbPerSecond) => kbPerSecond >= neededKb && kbPerSecond < fastKb,
     );
 
+    log.debug("Searching for a steady speed", { device: this.#device, neededKb, fastKb, oneXKb: oneX, rungs });
+
     for (const kbPerSecond of rungs) {
       const { kbPerSecond: tookKb, verified } = await this.#set(kbPerSecond);
       // Unchanged means ignored; below what is needed means rounded down too far. Either way, try the next rung.
       const isAccepted = !verified || (tookKb < fastKb && tookKb >= neededKb);
+      log.debug("Steady rung tried", {
+        device: this.#device,
+        askedKb: kbPerSecond,
+        tookKb,
+        verified,
+        result: rungResult({ isAccepted, tookKb, fastKb }),
+      });
       if (!isAccepted) continue;
       this.#steady = {
         kbPerSecond: verified ? tookKb : kbPerSecond,
         forNeededKb: neededKb,
       };
+      log.debug("Steady speed found", { device: this.#device, ...this.#steady });
       return;
     }
 
     // Nothing slower took: stay fast, and don't try again for this disc.
+    log.debug("No rung was accepted, staying fast for this disc", { device: this.#device, neededKb, rungs });
     this.#hasNoSteadySpeed = true;
     await this.#setFast();
   }

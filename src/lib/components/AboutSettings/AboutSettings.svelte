@@ -1,6 +1,7 @@
 <script lang="ts">
   import { attributionParagraph } from "$lib/about/attributions";
   import { APP_NAME, APP_VERSION, BUILD_DATE } from "$lib/about/buildInfo";
+  import DebugLogSettings from "$lib/components/DebugLogSettings/DebugLogSettings.svelte";
   import UpdateSettings from "$lib/components/UpdateSettings/UpdateSettings.svelte";
 </script>
 
@@ -14,6 +15,8 @@
   </header>
 
   <UpdateSettings />
+
+  <DebugLogSettings />
 
   <section>
     <h3>Attributions</h3>

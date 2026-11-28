@@ -15,6 +15,13 @@ Tauri v2 + SvelteKit audio CD player. See `devdocs/architecture.md` for the over
 - Keep each doc short and plain: purpose, files, API, behaviour, limits.
 - List the components in `devdocs/architecture.md` and link their docs.
 
+## Logging
+
+- New features write to the debug log (`devdocs/debug-log.md`): decisions, state changes, drive and OS calls with their results, and every caught error. Users send us this file when something goes wrong.
+- JS: `createLogger("scope")` from `$lib/debugLog/debugLog`, with details as one JSON string. Plain `console.*` also reaches the file. Rust: `log::debug!`, `log::warn!`, `log::error!`, prefixed with `[scope]`.
+- Never log secrets (the Last.fm session key, passwords, tokens).
+- Keep hot paths (per chunk, per frame) out of the log, or log a summary.
+
 ## Commits
 
 - Start every commit message with a type prefix: `feat:`, `bug:`, `chore:`, `docs:`, and so on (`refactor:`, `test:`, `style:` when they fit). Use `bug:` rather than `fix:`.

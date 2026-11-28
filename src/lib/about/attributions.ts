@@ -14,9 +14,11 @@ export const ATTRIBUTIONS: Attribution[] = [
     packages: [
       "@tauri-apps/api",
       "@tauri-apps/plugin-fs",
+      "@tauri-apps/plugin-log",
       "@tauri-apps/plugin-opener",
       "tauri",
       "tauri-plugin-fs",
+      "tauri-plugin-log",
       "tauri-plugin-opener",
     ],
     holders: "Tauri Apps Contributors",

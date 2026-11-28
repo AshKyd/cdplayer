@@ -37,6 +37,14 @@ Rust only talks to the drive. Which speed to ask for, and when, is decided in JS
 - Linux and Windows: GET CONFIGURATION (the current profile gives the media), SET CD SPEED for CDs, SET STREAMING for DVD and Blu-ray (their drives often ignore SET CD SPEED), and GET PERFORMANCE to read the speed back. `65535` on SET STREAMING sets Restore Drive Defaults.
 - Only `/dev/diskN`, `/dev/srN` and `\\.\X:` are opened.
 
+## Logging
+
+Every step goes to the debug log ([debug-log.md](debug-log.md)) under `[drive-speed]`, so a user's log shows whether it worked on their drive:
+
+- `DiscDriveSpeed`: the disc set (device, mount path), each read pace from `FilePlayer`, and the restore on close.
+- `DriveSpeedController`: each request and the mode it came from, requests skipped because the mode is already set, the ladder (`neededKb`, `fastKb`, `oneXKb`, `rungs`), each rung tried with `result` `accepted`, `ignored` or `rounded too low`, the speed found or reused, and "control turned off" (warn) with the error.
+- Rust: each get/set with device, media, asked KB/s, the result or error and how long it took (a re-spin shows as a long time). macOS logs each media's speed ioctl that fails; Linux and Windows log the current profile, the SET command and its result, and the GET PERFORMANCE reply.
+
 ## Limits
 
 - Tested by hand on macOS only, with an ASUS BC-12D2HT and a DVD-R: it ignores 1x and rounds 4x down to 2.1x (2770 KB/s), and the read-back matches the measured read rate.

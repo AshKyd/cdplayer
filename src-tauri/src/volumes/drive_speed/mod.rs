@@ -38,6 +38,27 @@ pub struct DriveSpeed {
 
 /// The media in `device` and its current read speed. Blocks on the drive, so call off the main thread.
 pub fn get_drive_speed(device: &str) -> Result<DriveSpeed, String> {
+    let started = std::time::Instant::now();
+    let result = platform_get_drive_speed(device);
+    log::debug!("[drive-speed] get {device} -> {result:?} in {} ms", started.elapsed().as_millis());
+    result
+}
+
+/// Asks `device` to read `media` at `kb_per_second`, then reads back what the drive took. Blocks on the drive.
+pub fn set_drive_speed(device: &str, media: OpticalMedia, kb_per_second: u16) -> Result<DriveSpeed, String> {
+    let started = std::time::Instant::now();
+    let result = platform_set_drive_speed(device, media, kb_per_second);
+    // The time matters: a speed change makes the drive re-spin, which shows up here.
+    log::debug!(
+        "[drive-speed] set {device} {media:?} {kb_per_second} KB/s -> {result:?} in {} ms",
+        started.elapsed().as_millis()
+    );
+    result
+}
+
+// ---- Per platform ----
+
+fn platform_get_drive_speed(device: &str) -> Result<DriveSpeed, String> {
     #[cfg(target_os = "macos")]
     return macos::get_drive_speed(device);
     #[cfg(target_os = "linux")]
@@ -48,8 +69,7 @@ pub fn get_drive_speed(device: &str) -> Result<DriveSpeed, String> {
     Err(unsupported(device))
 }
 
-/// Asks `device` to read `media` at `kb_per_second`, then reads back what the drive took. Blocks on the drive.
-pub fn set_drive_speed(device: &str, media: OpticalMedia, kb_per_second: u16) -> Result<DriveSpeed, String> {
+fn platform_set_drive_speed(device: &str, media: OpticalMedia, kb_per_second: u16) -> Result<DriveSpeed, String> {
     #[cfg(target_os = "macos")]
     return macos::set_drive_speed(device, media, kb_per_second);
     #[cfg(target_os = "linux")]

@@ -45,6 +45,7 @@ fn current_media(drive: &impl Scsi) -> Result<OpticalMedia, String> {
         .execute(&GET_CONFIGURATION, Transfer::FromDrive(&mut header))
         .map_err(|error| format!("can't ask the drive what disc it has: {error}"))?;
     let profile = u16::from_be_bytes([header[6], header[7]]);
+    log::debug!("[drive-speed] GET CONFIGURATION current profile {profile:#06x}");
     media_from_profile(profile).ok_or_else(|| format!("no CD, DVD or Blu-ray in the drive (profile {profile:#06x})"))
 }
 
@@ -85,12 +86,15 @@ fn performance_descriptor(kb_per_second: u16) -> [u8; 28] {
 }
 
 fn request_speed(drive: &impl Scsi, media: OpticalMedia, kb_per_second: u16) -> std::io::Result<()> {
-    match media {
-        OpticalMedia::Cd => drive.execute(&set_cd_speed_command(kb_per_second), Transfer::ToDrive(&[])),
-        OpticalMedia::Dvd | OpticalMedia::Bd => {
-            drive.execute(&set_streaming_command(), Transfer::ToDrive(&performance_descriptor(kb_per_second)))
-        }
-    }
+    let (command, result) = match media {
+        OpticalMedia::Cd => ("SET CD SPEED", drive.execute(&set_cd_speed_command(kb_per_second), Transfer::ToDrive(&[]))),
+        OpticalMedia::Dvd | OpticalMedia::Bd => (
+            "SET STREAMING",
+            drive.execute(&set_streaming_command(), Transfer::ToDrive(&performance_descriptor(kb_per_second))),
+        ),
+    };
+    log::debug!("[drive-speed] {command} {kb_per_second} KB/s for {media:?}: {result:?}");
+    result
 }
 
 // ---- Reading the speed back ----
@@ -116,8 +120,14 @@ fn speed_from_performance(reply: &[u8; PERFORMANCE_REPLY_LENGTH]) -> Option<u16>
 
 fn read_speed(drive: &impl Scsi) -> Option<u16> {
     let mut reply = [0u8; PERFORMANCE_REPLY_LENGTH];
-    drive.execute(&GET_PERFORMANCE, Transfer::FromDrive(&mut reply)).ok()?;
-    speed_from_performance(&reply)
+    // Logged because an unverified speed changes how JS judges each rung (see `DriveSpeedController`).
+    if let Err(error) = drive.execute(&GET_PERFORMANCE, Transfer::FromDrive(&mut reply)) {
+        log::debug!("[drive-speed] GET PERFORMANCE failed: {error}");
+        return None;
+    }
+    let speed = speed_from_performance(&reply);
+    log::debug!("[drive-speed] GET PERFORMANCE reply {reply:02x?} gives {speed:?} KB/s");
+    speed
 }
 
 // ---- What the platforms call ----

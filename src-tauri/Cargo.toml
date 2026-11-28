@@ -30,6 +30,8 @@ cd-da-reader = "1"
 symphonia = { version = "0.6", features = ["mp3", "aac", "isomp4", "alac", "aiff", "caf"] }
 # symphonia 0.6 has no opus decoder; this wraps libopus (bundled, built with cmake). See `files/codecs.rs`.
 symphonia-adapter-libopus = "0.3"
+tauri-plugin-log = "2"
+log = "0.4"
 
 # Drive speed ioctls and turning off read-ahead on files (see `volumes/drive_speed`, `files/session.rs`).
 [target.'cfg(unix)'.dependencies]

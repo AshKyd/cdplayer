@@ -1,4 +1,5 @@
 mod commands;
+mod debug_log;
 mod disc;
 mod files;
 mod protocol;
@@ -15,6 +16,8 @@ pub fn run() {
         // No static scope: `list_optical_volumes` opens up each mounted disc as it appears.
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            // First, so everything after it is logged.
+            debug_log::start(app.handle())?;
             app.manage(DiscState(disc::reader::spawn_reader()?));
             app.manage(FileRegistry::default());
             Ok(())
