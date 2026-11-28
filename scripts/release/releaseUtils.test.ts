@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  assetNameFor,
+  buildReleaseNotes,
+  findMissingPlatforms,
+  findPreflightProblems,
+  formatChecksums,
+  releasePaths,
+  setCargoLockVersion,
+  setCargoTomlVersion,
+} from "./releaseUtils.ts";
+
+describe("setCargoTomlVersion", () => {
+  it("changes the package version and leaves dependency versions alone", () => {
+    const cargoToml = '[package]\nname = "cdplayer"\nversion = "0.1.0"\n\n[dependencies]\ntauri = { version = "2" }\n';
+    expect(setCargoTomlVersion(cargoToml, "0.2.0")).toBe(
+      '[package]\nname = "cdplayer"\nversion = "0.2.0"\n\n[dependencies]\ntauri = { version = "2" }\n',
+    );
+  });
+
+  it("throws without a version line", () => {
+    expect(() => setCargoTomlVersion('[package]\nname = "cdplayer"\n', "0.2.0")).toThrow("no `version");
+  });
+});
+
+describe("setCargoLockVersion", () => {
+  const cargoLock = [
+    "[[package]]",
+    'name = "cc"',
+    'version = "1.0.0"',
+    "",
+    "[[package]]",
+    'name = "cdplayer"',
+    'version = "0.1.0"',
+    "dependencies = [",
+  ].join("\n");
+
+  it("changes only this crate's entry", () => {
+    const updated = setCargoLockVersion(cargoLock, "0.2.0");
+    expect(updated).toContain('name = "cdplayer"\nversion = "0.2.0"');
+    expect(updated).toContain('name = "cc"\nversion = "1.0.0"');
+  });
+
+  it("throws when the crate isn't in the lockfile", () => {
+    expect(() => setCargoLockVersion(cargoLock, "0.2.0", "missing")).toThrow("no entry for missing");
+  });
+});
+
+describe("assetNameFor", () => {
+  const version = "0.2.0";
+  const cases = [
+    ["src-tauri/target/universal-apple-darwin/release/bundle/dmg/cdplayer_0.2.0_universal.dmg", "cdplayer_0.2.0_macos-universal.dmg"],
+    ["build-out/linux-arm64/deb/cdplayer_0.2.0_arm64.deb", "cdplayer_0.2.0_linux-arm64.deb"],
+    ["build-out/linux-x64/rpm/cdplayer-0.2.0-1.x86_64.rpm", "cdplayer_0.2.0_linux-x64.rpm"],
+    ["build-out/linux-arm64/appimage/cdplayer_0.2.0_aarch64.AppImage", "cdplayer_0.2.0_linux-arm64.AppImage"],
+    ["build-out/windows-arm64/nsis/cdplayer_0.2.0_arm64-setup.exe", "cdplayer_0.2.0_windows-arm64-setup.exe"],
+  ];
+
+  it.each(cases)("names %s", (path, expectedName) => {
+    expect(assetNameFor({ path, version })).toBe(expectedName);
+  });
+
+  it("skips bundles from other versions", () => {
+    expect(assetNameFor({ path: "build-out/linux-arm64/deb/cdplayer_0.1.0_arm64.deb", version })).toBeUndefined();
+    expect(assetNameFor({ path: "build-out/linux-arm64/deb/cdplayer_0.2.01_arm64.deb", version })).toBeUndefined();
+  });
+
+  it("skips files that aren't bundles", () => {
+    expect(assetNameFor({ path: "build-out/linux-arm64/deb/cdplayer_0.2.0_arm64/control.tar.gz", version })).toBeUndefined();
+    expect(assetNameFor({ path: "src-tauri/target/universal-apple-darwin/release/bundle/dmg/notarisation.json", version })).toBeUndefined();
+  });
+});
+
+describe("findMissingPlatforms", () => {
+  it("lists platforms with no asset", () => {
+    expect(findMissingPlatforms(["cdplayer_0.2.0_macos-universal.dmg", "cdplayer_0.2.0_linux-arm64.deb"])).toEqual([
+      "linux-x64",
+      "windows-x64",
+      "windows-arm64",
+    ]);
+  });
+});
+
+describe("formatChecksums", () => {
+  it("writes sorted shasum lines", () => {
+    expect(formatChecksums([{ name: "b.deb", sha256: "bbb" }, { name: "a.dmg", sha256: "aaa" }])).toBe("aaa  a.dmg\nbbb  b.deb\n");
+  });
+});
+
+describe("releasePaths", () => {
+  it("keeps each version in its own folder", () => {
+    expect(releasePaths("0.2.0")).toEqual({
+      versionFolder: "release/v0.2.0",
+      assetsFolder: "release/v0.2.0/assets",
+      notesPath: "release/v0.2.0/notes.md",
+    });
+  });
+});
+
+describe("buildReleaseNotes", () => {
+  it("groups features and fixes and drops other types", () => {
+    const subjects = ["feat: add a visualiser", "bug: stop the flash", "chore: release v0.2.0", "docs: tidy", "feat(ui)!: new layout"];
+    expect(buildReleaseNotes({ subjects, previousTag: "v0.1.0" })).toBe(
+      "## Features\n\n- Add a visualiser\n- New layout\n\n## Fixes\n\n- Stop the flash\n",
+    );
+  });
+
+  it("says when there is nothing to list", () => {
+    expect(buildReleaseNotes({ subjects: ["chore: release v0.2.0"], previousTag: "v0.1.0" })).toBe(
+      "No feature or fix commits since v0.1.0.\n",
+    );
+  });
+
+  it("calls the first release the first release", () => {
+    expect(buildReleaseNotes({ subjects: ["feat: everything"] })).toBe("First release.\n");
+  });
+});
+
+describe("findPreflightProblems", () => {
+  it("is empty for a clean main", () => {
+    expect(findPreflightProblems({ gitStatus: "", branch: "main" })).toEqual([]);
+  });
+
+  it("reports a dirty tree and the wrong branch", () => {
+    expect(findPreflightProblems({ gitStatus: " M package.json\n", branch: "feature" })).toHaveLength(2);
+  });
+});

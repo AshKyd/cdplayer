@@ -13,3 +13,6 @@ storybook-static
 
 # Docker build bundles
 /build-out
+
+# Release assets and notes (`npm run release:collect`)
+/release

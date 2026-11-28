@@ -66,6 +66,8 @@ The frontend handles playback, gapless transitions, and visualizations, treating
 ### 3.3. Build tooling
 * **Docker build:** Linux and Windows bundles are built from macOS in a container ([docker-build.md](docker-build.md)).
 
+* **App icons:** `npm run icons` builds `src-tauri/icons` from a default source and a separate macOS source, including a compiled Icon Composer icon (`Assets.car`) for macOS 26+ ([app-icons.md](app-icons.md)).
+* **Release:** `npm run release:*` bumps the version, builds and notarises, gathers the bundles and makes a draft GitHub release ([release.md](release.md)).
 ## 4. Achieving True Gapless Playback
 
 The Web Audio API's hardware clock (`AudioContext.currentTime`) provides sample-accurate gapless transitions. The player treats the disc as one continuous stream of sectors. Track boundaries are not special: chunk N+1 is simply the next sectors after chunk N, whether or not a track changes.

@@ -26,7 +26,13 @@
     "docker:linux-arm64": "docker compose -f docker-compose.build.yml run --rm --build build-linux-arm64",
     "docker:linux-x64": "docker compose -f docker-compose.build.yml run --rm --build build-linux-x64",
     "docker:windows": "docker compose -f docker-compose.build.yml run --rm --build build-windows",
-    "build:platforms": "npm run build:mac && npm run docker:linux-arm64 && npm run docker:linux-x64 && npm run docker:windows"
+    "build:platforms": "npm run build:mac && npm run docker:linux-arm64 && npm run docker:linux-x64 && npm run docker:windows",
+    "preversion": "node scripts/release/release.ts check && npm test && cargo deny --manifest-path src-tauri/Cargo.toml check licenses",
+    "version": "node scripts/release/release.ts sync-version && git add src-tauri/Cargo.toml src-tauri/Cargo.lock",
+    "release:bump": "npm version",
+    "release:build": "npm run build:mac && npm run notarise:mac && npm run docker:linux-arm64 && npm run docker:linux-x64 && npm run docker:windows",
+    "release:collect": "npm run notarise:mac:staple && node scripts/release/release.ts collect",
+    "release:publish": "node scripts/release/release.ts publish"
   },
   "license": "ISC",
   "dependencies": {
