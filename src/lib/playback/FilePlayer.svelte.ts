@@ -57,6 +57,11 @@ const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(reso
 
 const isActiveStatus = (status: FilePlayerStatus) => status !== "idle";
 
+/** `Problem.key` for a file that couldn't be played, so a disc that can't be read shows one toast, not one per file. */
+export const FILE_ERROR_KEY = "file-error";
+/** `Problem.key` for a damaged file, so a scratched disc shows one warning at a time. */
+export const DAMAGED_FILE_KEY = "file-damaged";
+
 /**
  * Plays audio files dropped onto the app (or found on an MP3 CD), as a playlist. It is the file counterpart of `CDPlayer`: the
  * decoded audio goes through the same `WebAudioHandler`, so the visualiser and (later) gapless playback work the same way.
@@ -499,6 +504,7 @@ export class FilePlayer {
           variant: "error",
           title: `Couldn't play ${track.title}`,
           message: reason instanceof Error ? reason.message : String(reason),
+          key: FILE_ERROR_KEY,
         });
       });
       if (isCancelled()) return;
@@ -541,6 +547,7 @@ export class FilePlayer {
           variant: "warning",
           title: `${track.title} is damaged`,
           message: `Some audio couldn't be decoded and was skipped (${damagedPackets} packet${damagedPackets === 1 ? "" : "s"} so far).`,
+          key: DAMAGED_FILE_KEY,
         });
       };
       if (decodedSeconds > 0) opened.seek(decodedSeconds);

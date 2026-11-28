@@ -3,7 +3,7 @@ import type { FileDecoder } from "$lib/files/FileDecoder";
 import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
-import { FilePlayer } from "./FilePlayer.svelte";
+import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer } from "./FilePlayer.svelte";
 import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
@@ -287,7 +287,9 @@ describe("FilePlayer", () => {
       player.enqueue([file("bad.mp3"), file("good.mp3")]);
       await flush();
 
-      expect(problems).toEqual([{ variant: "error", title: "Couldn't play bad", message: "can't be decoded here" }]);
+      expect(problems).toEqual([
+        { variant: "error", title: "Couldn't play bad", message: "can't be decoded here", key: FILE_ERROR_KEY },
+      ]);
       expect(player.status).toBe("playing");
       expect(context.sources).toHaveLength(PIECES_PER_FILE);
       player.destroy();
@@ -306,6 +308,7 @@ describe("FilePlayer", () => {
           variant: "warning",
           title: "scratched is damaged",
           message: "Some audio couldn't be decoded and was skipped (2 packets so far).",
+          key: DAMAGED_FILE_KEY,
         },
       ]);
       player.destroy();

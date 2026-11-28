@@ -5,6 +5,8 @@ export interface Problem {
   variant: "error" | "warning";
   title: string;
   message: string;
+  /** Toasts of one kind. While one with this key is showing, more with the same key are dropped. */
+  key?: string;
 }
 
 /** Any toast: a `Problem`, or news such as an update, optionally with one action button. */
@@ -18,6 +20,8 @@ export interface Notice {
   onAction?: () => void | Promise<void>;
   /** Runs once when the toast is removed: ×, Escape, the action button, or timing out (akui reports them all the same way). */
   onDismiss?: () => void;
+  /** Toasts of one kind. While one with this key is showing, more with the same key are dropped. */
+  key?: string;
 }
 
 /** How long a toast stays: long enough to read, short enough not to pile up. */
@@ -29,10 +33,19 @@ export class Notifications {
   #counter = 0;
   /** `onDismiss` callbacks by toast id. Kept out of `items`, which is passed to akui as is. */
   #dismissHandlers = new Map<string, () => void>();
+  /** `key`s by toast id, for the toasts that have one. */
+  #keys = new Map<string, string>();
 
-  notify({ variant, title, message, actionLabel, onAction, onDismiss }: Notice): void {
+  /**
+   * Adds a toast. One with a `key` that is already showing is dropped: an unreadable disc fails every file left
+   * in the playlist in quick succession, and one toast says it as well as a stack of them.
+   */
+  notify({ variant, title, message, actionLabel, onAction, onDismiss, key }: Notice): void {
+    if (key !== undefined && [...this.#keys.values()].includes(key)) return;
+
     const id = `notification-${++this.#counter}`;
     if (onDismiss) this.#dismissHandlers.set(id, onDismiss);
+    if (key !== undefined) this.#keys.set(id, key);
     this.items.push({
       id,
       variant,
@@ -49,6 +62,7 @@ export class Notifications {
     this.items = this.items.filter((item) => item.id !== id);
     const onDismiss = this.#dismissHandlers.get(id);
     this.#dismissHandlers.delete(id);
+    this.#keys.delete(id);
     onDismiss?.();
   }
 }
