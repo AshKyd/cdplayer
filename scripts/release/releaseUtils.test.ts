@@ -3,6 +3,8 @@ import {
   assetNameFor,
   buildReleaseNotes,
   compareVersions,
+  releaseNotesFooter,
+  withDownloadFooter,
   findMissingPlatforms,
   findPreflightProblems,
   formatChecksums,
@@ -152,6 +154,19 @@ describe("buildReleaseNotes", () => {
 
   it("calls the first release the first release", () => {
     expect(buildReleaseNotes({ subjects: ["feat: everything"] })).toBe("First release.\n");
+  });
+});
+
+describe("withDownloadFooter", () => {
+  it("adds a horizontal rule and a link to the download page", () => {
+    expect(withDownloadFooter("## Features\n\n- Add a visualiser\n")).toBe(`## Features\n\n- Add a visualiser\n\n${releaseNotesFooter}`);
+    expect(releaseNotesFooter).toMatch(/^---\n\n.*\(https:\/\/cdplayer\.app\/download\)/);
+  });
+
+  it("doesn't add the footer twice", () => {
+    const once = withDownloadFooter("First release.\n");
+    expect(withDownloadFooter(once)).toBe(once);
+    expect(withDownloadFooter(`${once}\n\n`)).toBe(once);
   });
 });
 

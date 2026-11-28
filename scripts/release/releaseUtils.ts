@@ -109,6 +109,25 @@ export const buildReleaseNotes = ({ subjects, previousTag }: { subjects: string[
   return `${sections.map(({ heading, lines }) => `## ${heading}\n\n${lines.join("\n")}\n`).join("\n")}`;
 };
 
+/** Where people should download the app. GitHub release pages go stale, so every release points here. */
+export const downloadPageUrl = "https://cdplayer.app/download";
+
+/**
+ * The footer every release ends with: a horizontal rule, then a link to the download page.
+ * The website strips everything from the last horizontal rule on, so keep the footer below one.
+ */
+export const releaseNotesFooter = `---\n\nDownload CD Player from [cdplayer.app/download](${downloadPageUrl}) for the most up to date version.\n`;
+
+/**
+ * Adds `releaseNotesFooter` to the notes, unless they already end with it.
+ * Run at `collect` (so it shows while editing) and again at `publish` (so a hand edit can't drop it).
+ */
+export const withDownloadFooter = (notes: string) => {
+  const body = notes.trimEnd();
+  if (body.endsWith(releaseNotesFooter.trimEnd())) return `${body}\n`;
+  return `${body}\n\n${releaseNotesFooter}`;
+};
+
 // ── Requested version ────────────────────────────────────────────────────────
 
 /** `1.2.3`, or a prerelease such as `1.2.3-beta.1`. Captures the three numbers and the prerelease part. */

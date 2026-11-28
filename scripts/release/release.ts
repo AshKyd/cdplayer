@@ -28,6 +28,7 @@ import {
   setCargoLockVersion,
   setCargoTomlVersion,
   versionTag,
+  withDownloadFooter,
 } from "./releaseUtils.ts";
 
 const cargoTomlPath = "src-tauri/Cargo.toml";
@@ -128,7 +129,7 @@ const collect = async (flags: string[]) => {
   const previousTag = await git(["describe", "--tags", "--abbrev=0", "--match", "v*", `${tag}^`]).catch(() => undefined);
   const range = previousTag ? `${previousTag}..${tag}` : tag;
   const subjects = (await git(["log", "--no-merges", "--format=%s", range])).split("\n").filter(Boolean);
-  await writeFile(notesPath, buildReleaseNotes({ subjects, previousTag }));
+  await writeFile(notesPath, withDownloadFooter(buildReleaseNotes({ subjects, previousTag })));
 
   console.log(`Collected ${assets.length} bundles in ${assetsFolder}:`);
   assets.forEach(({ name }) => console.log(`  ${name}`));
@@ -144,6 +145,10 @@ const publish = async () => {
   const { assetsFolder, notesPath } = releasePaths(version);
   const assetNames = await readdir(assetsFolder).catch(() => [] as string[]);
   if (!assetNames.includes("SHA256SUMS")) throw new Error(`No assets in ${assetsFolder}. Run \`npm run release:collect\` first.`);
+
+  // The notes may have been edited by hand since `collect`, so make sure the download footer is still there.
+  const notes = withDownloadFooter(await readFile(notesPath, "utf8"));
+  await writeFile(notesPath, notes);
 
   // Atomic, so the tag is never on GitHub without the commit it points at.
   await runCommand("git", ["push", "--atomic", "origin", "main", tag], { showOutput: true });

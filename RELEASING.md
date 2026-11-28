@@ -21,7 +21,7 @@ Details: `devdocs/release.md`.
    npm run release:collect
    ```
    If Apple hasn't finished, it stops and says so. Run it again later. The files go to `release/v<version>/assets`, with a `SHA256SUMS`. Platforms with no bundle are listed as missing and left out.
-4. Edit the release notes in `release/v<version>/notes.md`. They're drafted from the `feat:` and `bug:` commits since the last tag.
+4. Edit the release notes in `release/v<version>/notes.md`. They're drafted from the `feat:` and `bug:` commits since the last tag. Keep your text above the `---` footer that links to the download page; `publish` puts the footer back if it's removed.
 5. Push and make a draft GitHub release:
    ```bash
    npm run release:publish

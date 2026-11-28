@@ -25,6 +25,7 @@ npm scripts that bump the version, build (macOS only for now), gather the bundle
 - Assets are renamed `cdplayer_<version>_<platform><ending>`, for example `cdplayer_0.2.0_linux-arm64.AppImage` or `cdplayer_0.2.0_windows-x64-setup.exe`. Platforms: `macos-universal`, `linux-arm64`, `linux-x64`, `windows-x64`, `windows-arm64`.
 - `collect` fails if a platform is missing (unless `--partial`) or the `.dmg` isn't stapled (`xcrun stapler validate`). It clears `release/v<version>` first.
 - Release notes list `feat:` commits under "Features" and `bug:` commits under "Fixes", since the previous `v*` tag. Other types are left out. With no previous tag, the notes say "First release.".
+- Every release ends with `releaseNotesFooter`: a horizontal rule (`---`), then a link to https://cdplayer.app/download for the most up to date version. `withDownloadFooter()` adds it at `collect` and again at `publish`, so hand edits to `notes.md` can't drop it. Keep any other text above the rule: the website removes the last horizontal rule and everything after it.
 - `publish` pushes `main` and the tag in one atomic push, then runs `gh release create --draft --verify-tag` with the notes and every file in `assets`.
 - The release is a draft. It is published by hand on GitHub. `checkForUpdate` ([updates.md](updates.md)) ignores drafts.
 
