@@ -108,7 +108,7 @@ mod tests {
         let registry = FileRegistry::default();
         let path = std::env::temp_dir().join(format!("cdplayer-test-{}-protocol.wav", std::process::id()));
         std::fs::write(&path, super::super::tests::silent_wav()).unwrap();
-        let id = registry.open(path.to_str().unwrap()).unwrap().id;
+        let id = registry.open(path.to_str().unwrap(), true).unwrap().id;
 
         let response = respond(&registry, &format!("/{id}"), Some("start=0&count=1000"));
 

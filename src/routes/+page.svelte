@@ -12,6 +12,8 @@
   import { isDiscReady, isPlaybackActive } from "$lib/playback/playerMachine";
   import { filesDiscKey } from "$lib/playback/resumePoint";
   import { WebAudioHandler } from "$lib/playback/WebAudioHandler";
+  import { DiscDriveSpeed } from "$lib/drive/DiscDriveSpeed";
+  import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
   import { notifications, updateNotifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
   import { settings } from "$lib/settings/settings.svelte";
@@ -43,8 +45,14 @@
       mode = "cd";
     },
   });
+  /** Slows the MP3 disc's drive down while its files play steadily, so it doesn't spin up and down. */
+  const driveSpeed = new DiscDriveSpeed();
+
   const filePlayer = new FilePlayer({
     handler,
+    // Files on the disc are read without the OS's read-ahead, so the drive gets small steady reads.
+    openDecoder: (path) => openRustFileDecoder(path, { readAhead: !driveSpeed.isOnDisc(path) }),
+    onReadPace: (pace) => driveSpeed.applyPace(pace),
     onBeforePlay: () => {
       player.release();
       mode = "files";
@@ -57,7 +65,9 @@
   const volumeLoader = new VolumeFilesLoader({
     canLoad: () => player.status === "noDisc" && !player.readingDisc && !filePlayer.isActive,
     // The same disc carries on where it was left, told apart by its name and the files on it.
-    onFiles: (paths, { label, mount_path }) => {
+    onFiles: (paths, volume) => {
+      const { label, mount_path } = volume;
+      driveSpeed.setDisc(volume);
       mode = "files";
       filePlayer.loadDisc({
         paths,
@@ -67,6 +77,8 @@
     },
     // The files can't be read any more, so the player goes back to the (empty) drive rather than failing on each one.
     onRemoved: ({ mount_path }) => {
+      // The drive is empty now, so nothing more is sent to it.
+      if (driveSpeed.isOnDisc(mount_path)) driveSpeed.setDisc(null);
       const mountPath = normalisePath(mount_path);
       if (!filePlayer.tracks.some(({ path }) => isInside(normalisePath(path), mountPath))) return;
       filePlayer.clear();
@@ -132,7 +144,12 @@
       return () => {};
     });
 
+    // Best effort: the drive gets its own speed back if the app closes mid-disc.
+    const restoreDriveSpeed = () => driveSpeed.restore();
+    window.addEventListener("beforeunload", restoreDriveSpeed);
+
     return () => {
+      window.removeEventListener("beforeunload", restoreDriveSpeed);
       volumeLoader.stop();
       player.destroy();
       filePlayer.destroy();

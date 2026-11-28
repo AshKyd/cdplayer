@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { OpticalVolume } from "./types";
 import { VolumeFilesLoader } from "./VolumeFilesLoader.svelte";
 
-const mp3Disc: OpticalVolume = { mount_path: "/Volumes/MP3", label: "MP3" };
-const otherDisc: OpticalVolume = { mount_path: "/Volumes/Other", label: "Other" };
+const mp3Disc: OpticalVolume = { mount_path: "/Volumes/MP3", label: "MP3", device: "/dev/disk4" };
+const otherDisc: OpticalVolume = { mount_path: "/Volumes/Other", label: "Other", device: "/dev/disk5" };
 
 const setup = ({ canLoad = (): boolean => true, files = ["/Volumes/MP3/a.mp3"] } = {}) => {
   const state = { mounted: [] as OpticalVolume[] };

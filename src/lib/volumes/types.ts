@@ -4,4 +4,6 @@ export interface OpticalVolume {
   mount_path: string;
   /** The disc's name. */
   label: string;
+  /** The drive the disc is in, for `get_drive_speed`/`set_drive_speed`: `/dev/disk4`, `/dev/sr0`, `\\.\D:`. */
+  device: string;
 }

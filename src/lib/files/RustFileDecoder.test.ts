@@ -67,7 +67,7 @@ describe("openRustFileDecoder", () => {
 
     const decoder = await open();
 
-    expect(commands).toEqual([{ command: "open_audio_file", args: { path: "/Music/a.flac" } }]);
+    expect(commands).toEqual([{ command: "open_audio_file", args: { path: "/Music/a.flac", readAhead: true } }]);
     expect(decoder.durationSeconds).toBe(215.5);
   });
 

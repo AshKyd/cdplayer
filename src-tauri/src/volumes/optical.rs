@@ -9,14 +9,17 @@ pub struct OpticalVolume {
     pub mount_path: String,
     /// The disc's name; the last part of the mount path where the system doesn't say.
     pub label: String,
+    /// The drive the disc is in, for `get_drive_speed`/`set_drive_speed`: `/dev/disk4` (macOS), `/dev/sr0` (Linux),
+    /// `\\.\D:` (Windows).
+    pub device: String,
 }
 
 /// File systems that discs are mounted with. `cddafs` (macOS audio CDs) is left out on purpose.
 const OPTICAL_FILE_SYSTEMS: [&str; 2] = ["iso9660", "udf"];
 
-fn volume_at(mount_path: &str) -> OpticalVolume {
+fn volume_at(mount_path: &str, device: &str) -> OpticalVolume {
     let label = mount_path.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(mount_path);
-    OpticalVolume { mount_path: mount_path.to_string(), label: label.to_string() }
+    OpticalVolume { mount_path: mount_path.to_string(), label: label.to_string(), device: device.to_string() }
 }
 
 /// Lines of macOS `mount`: `/dev/disk4 on /Volumes/My Disc (cd9660, local, nodev, nosuid, read-only, noowners)`.
@@ -25,12 +28,12 @@ fn parse_mount_output(output: &str) -> Vec<OpticalVolume> {
     output
         .lines()
         .filter_map(|line| {
-            let (_, rest) = line.split_once(" on ")?;
+            let (device, rest) = line.split_once(" on ")?;
             let (mount_path, options) = rest.rsplit_once(" (")?;
             let file_system = options.split(',').next()?.trim();
             // macOS calls ISO 9660 `cd9660`.
             let is_optical = file_system == "cd9660" || OPTICAL_FILE_SYSTEMS.contains(&file_system);
-            is_optical.then(|| volume_at(mount_path))
+            is_optical.then(|| volume_at(mount_path, device))
         })
         .collect()
 }
@@ -42,8 +45,8 @@ fn parse_proc_mounts(contents: &str) -> Vec<OpticalVolume> {
         .lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
-            let (_device, mount_path, file_system) = (fields.next()?, fields.next()?, fields.next()?);
-            OPTICAL_FILE_SYSTEMS.contains(&file_system).then(|| volume_at(&unescape_octal(mount_path)))
+            let (device, mount_path, file_system) = (fields.next()?, fields.next()?, fields.next()?);
+            OPTICAL_FILE_SYSTEMS.contains(&file_system).then(|| volume_at(&unescape_octal(mount_path), device))
         })
         .collect()
 }
@@ -133,7 +136,9 @@ pub fn list_optical_volumes() -> Vec<OpticalVolume> {
             }
             let name_length = name.iter().position(|unit| *unit == 0).unwrap_or(name.len());
             let name = String::from_utf16_lossy(&name[..name_length]);
-            Some(OpticalVolume { label: if name.is_empty() { root.clone() } else { name }, mount_path: root })
+            // The drive itself is opened as `\\.\D:` for speed control.
+            let device = format!("\\\\.\\{}:", (b'A' + bit) as char);
+            Some(OpticalVolume { label: if name.is_empty() { root.clone() } else { name }, mount_path: root, device })
         })
         .collect()
 }
@@ -158,8 +163,12 @@ mod tests {
         assert_eq!(
             parse_mount_output(output),
             [
-                OpticalVolume { mount_path: "/Volumes/My Disc".into(), label: "My Disc".into() },
-                OpticalVolume { mount_path: "/Volumes/Movie".into(), label: "Movie".into() },
+                OpticalVolume {
+                    mount_path: "/Volumes/My Disc".into(),
+                    label: "My Disc".into(),
+                    device: "/dev/disk4".into()
+                },
+                OpticalVolume { mount_path: "/Volumes/Movie".into(), label: "Movie".into(), device: "/dev/disk5".into() },
             ]
         );
     }
@@ -172,7 +181,11 @@ mod tests {
 ";
         assert_eq!(
             parse_proc_mounts(contents),
-            [OpticalVolume { mount_path: "/media/ash/MY DISC".into(), label: "MY DISC".into() }]
+            [OpticalVolume {
+                mount_path: "/media/ash/MY DISC".into(),
+                label: "MY DISC".into(),
+                device: "/dev/sr0".into()
+            }]
         );
     }
 }

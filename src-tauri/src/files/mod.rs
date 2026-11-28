@@ -32,6 +32,8 @@ pub struct OpenedFile {
     pub id: u32,
     /// 0 when the file doesn't say.
     pub duration_seconds: f64,
+    /// With the duration, gives the file's data rate, which decides how slowly the drive can read it.
+    pub size_bytes: u64,
 }
 
 /// `path` as a `Path`, if it is an existing file with an audio extension. The page can pass any path, so this is
@@ -64,14 +66,15 @@ struct Inner {
 }
 
 impl FileRegistry {
-    /// Opens `path`, which must be an existing audio file. Reads the file's header, so call off the main thread.
-    pub fn open(&self, path: &str) -> Result<OpenedFile, String> {
+    /// Opens `path`, which must be an existing audio file. `read_ahead: false` is for files on a disc (see
+    /// `FileSession::open`). Reads the file's header, so call off the main thread.
+    pub fn open(&self, path: &str, read_ahead: bool) -> Result<OpenedFile, String> {
         let path = checked_audio_path(path)?;
-        let session = FileSession::open(path)?;
-        let duration_seconds = session.duration_seconds;
+        let session = FileSession::open(path, read_ahead)?;
+        let (duration_seconds, size_bytes) = (session.duration_seconds, session.size_bytes);
         let id = self.0.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.sessions().insert(id, Arc::new(Mutex::new(session)));
-        Ok(OpenedFile { id, duration_seconds })
+        Ok(OpenedFile { id, duration_seconds, size_bytes })
     }
 
     pub fn get(&self, id: u32) -> Option<Arc<Mutex<FileSession>>> {
@@ -95,11 +98,11 @@ mod tests {
     #[test]
     fn refuses_missing_files_and_other_types() {
         let registry = FileRegistry::default();
-        assert!(registry.open("/no/such/file.mp3").is_err());
+        assert!(registry.open("/no/such/file.mp3", true).is_err());
 
         let text = std::env::temp_dir().join(format!("cdplayer-test-{}-notes.txt", std::process::id()));
         std::fs::write(&text, "hello").unwrap();
-        assert_eq!(registry.open(text.to_str().unwrap()).unwrap_err(), "not an audio file");
+        assert_eq!(registry.open(text.to_str().unwrap(), true).unwrap_err(), "not an audio file");
         assert_eq!(read_file_tags(text.to_str().unwrap()).unwrap_err(), "not an audio file");
     }
 
@@ -109,8 +112,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("cdplayer-test-{}-registry.wav", std::process::id()));
         std::fs::write(&path, silent_wav()).unwrap();
 
-        let first = registry.open(path.to_str().unwrap()).unwrap();
-        let second = registry.open(path.to_str().unwrap()).unwrap();
+        let first = registry.open(path.to_str().unwrap(), true).unwrap();
+        let second = registry.open(path.to_str().unwrap(), true).unwrap();
         assert_ne!(first.id, second.id);
         assert!(registry.get(first.id).is_some());
 

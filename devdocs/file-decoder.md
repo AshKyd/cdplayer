@@ -16,13 +16,14 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 
 ## API
 
-- `open_audio_file(path) -> { id, duration_seconds }`. The path must be an existing file with an audio extension (mp3, m4a, mp4, aac, flac, ogg, oga, wav, aif, aiff, caf, mka). `duration_seconds` is 0 if the file doesn't say.
+- `open_audio_file(path, readAhead) -> { id, duration_seconds, size_bytes }`. The path must be an existing file with an audio extension (mp3, m4a, mp4, aac, flac, ogg, oga, wav, aif, aiff, caf, mka). `duration_seconds` is 0 if the file doesn't say. `readAhead` defaults to true; false turns off the OS's read-ahead on the file (`F_RDAHEAD` on macOS, `POSIX_FADV_RANDOM` on Linux, `FILE_FLAG_RANDOM_ACCESS` on Windows), for files on a disc ([drive-speed.md](drive-speed.md)). `size_bytes` with the duration gives the file's data rate.
 - `close_audio_file(id)`.
 - `get_metadata(path) -> [{ key, value, standard }]`: every tag in the file, unfiltered, with the same path checks as `open_audio_file`. `key` is the file's own key (`TIT2`, `TITLE`, `©nam`), `value` is text, a number or a flag (binary values, such as pictures, are replaced by a note of their size), and `standard` is symphonia's format-independent name when it has one (`TrackTitle`, `Artist`, `Album`, `TrackNumber`...). Oldest revision first, so a leading ID3v2 tag comes before a trailing ID3v1 tag. It doesn't decode or open a session. Rust picks nothing; the JS side does.
 - `file-track://localhost/{id}?start={frame}&count={frames}` (`http://file-track.localhost/` on Windows): `start` and `count` are in output frames at 44.1 kHz. `count` defaults to 2 s and is capped at 10 s. The body is headerless little-endian `f32`, stereo interleaved. It is shorter than asked at the end of the file, and empty past it. Header `X-Decode-Errors`: damaged packets skipped in the chunk; `RustFileDecoder` passes a non-zero count to `onDamagedAudio`, and `FilePlayer` shows it as a warning toast. Errors: 400 bad request, 404 unknown id, 500 with a message.
 
 ## Behaviour
 
+- With read-ahead on, the OS reads a megabyte or more ahead in one burst, and the drive idles long enough to spin down before the next. With it off, each 2 s chunk reaches the drive.
 - A read that starts where the last one ended just decodes on. Any other `start` seeks first: `FormatReader::seek` to the track timestamp, decoder reset, then packets before the target are decoded and dropped so the chunk starts on the exact frame (rounded to the file's own time base).
 - Gapless: symphonia trims encoder delay and padding itself (the mp3 decoder applies `trim_start`/`trim_end` from the LAME tag), so the end of one file joins the next.
 - Channels: mono is doubled; more than two channels keep the front left and right only.

@@ -1,5 +1,6 @@
 use crate::disc::{Toc, reader::DiscHandle};
 use crate::files::{self, FileRegistry, FileTag, OpenedFile};
+use crate::volumes::drive_speed::{self, DriveSpeed, OpticalMedia};
 use crate::volumes::optical::{self, OpticalVolume};
 use tauri::{AppHandle, State};
 use tauri_plugin_fs::FsExt;
@@ -19,11 +20,16 @@ pub async fn get_toc(state: State<'_, DiscState>) -> Result<Toc, String> {
 }
 
 /// Opens an audio file for decoding. Its audio is then read in chunks over the `file-track` protocol.
+/// `read_ahead: false` turns off the OS's read-ahead, for files on a disc: see `FileSession::open`.
 /// Opening reads the file's header, so it runs off the async runtime's threads.
 #[tauri::command]
-pub async fn open_audio_file(path: String, registry: State<'_, FileRegistry>) -> Result<OpenedFile, String> {
+pub async fn open_audio_file(
+    path: String,
+    read_ahead: Option<bool>,
+    registry: State<'_, FileRegistry>,
+) -> Result<OpenedFile, String> {
     let registry = registry.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || registry.open(&path))
+    tauri::async_runtime::spawn_blocking(move || registry.open(&path, read_ahead.unwrap_or(true)))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -50,6 +56,22 @@ pub async fn list_optical_volumes(app: AppHandle) -> Result<Vec<OpticalVolume>, 
         .try_for_each(|volume| app.fs_scope().allow_directory(&volume.mount_path, true))
         .map_err(|error| error.to_string())?;
     Ok(volumes)
+}
+
+/// The media in the drive at `device` (an `OpticalVolume`'s `device`) and its read speed.
+#[tauri::command]
+pub async fn get_drive_speed(device: String) -> Result<DriveSpeed, String> {
+    tauri::async_runtime::spawn_blocking(move || drive_speed::get_drive_speed(&device))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Asks the drive to read `media` at `kb_per_second` (65535 for its fastest) and returns the speed it took.
+#[tauri::command]
+pub async fn set_drive_speed(device: String, media: OpticalMedia, kb_per_second: u16) -> Result<DriveSpeed, String> {
+    tauri::async_runtime::spawn_blocking(move || drive_speed::set_drive_speed(&device, media, kb_per_second))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Lets go of a file opened with `open_audio_file`.

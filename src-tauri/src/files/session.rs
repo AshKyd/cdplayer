@@ -36,6 +36,46 @@ pub struct FileSession {
     scratch: Vec<f32>,
     stereo: Vec<f32>,
     pub duration_seconds: f64,
+    pub size_bytes: u64,
+}
+
+// ---- Opening ----
+
+/// Opens `path` for reading, with the OS's read-ahead off when `read_ahead` is false. Turning it off is a hint,
+/// so a platform that refuses still gets the file.
+#[cfg(unix)]
+fn open_file(path: &Path, read_ahead: bool) -> std::io::Result<File> {
+    let file = File::open(path)?;
+    if !read_ahead {
+        use std::os::fd::AsRawFd;
+        #[cfg(target_os = "macos")]
+        unsafe {
+            libc::fcntl(file.as_raw_fd(), libc::F_RDAHEAD, 0);
+        }
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_RANDOM);
+        }
+    }
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn open_file(path: &Path, read_ahead: bool) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// Tells the cache manager the file is read out of order, so it doesn't read ahead.
+    const FILE_FLAG_RANDOM_ACCESS: u32 = 0x1000_0000;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    if !read_ahead {
+        options.custom_flags(FILE_FLAG_RANDOM_ACCESS);
+    }
+    options.open(path)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open_file(path: &Path, _read_ahead: bool) -> std::io::Result<File> {
+    File::open(path)
 }
 
 /// One chunk of output.
@@ -47,8 +87,12 @@ pub struct Chunk {
 }
 
 impl FileSession {
-    pub fn open(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(|error| format!("can't open the file: {error}"))?;
+    /// Opens the file at `path`. `read_ahead: false` is for files on a disc: the OS otherwise reads a megabyte or
+    /// more ahead in one burst, the drive then sits idle long enough to spin down, and spins up again for the
+    /// next burst. With it off, each 2 s chunk the player asks for reaches the drive, which keeps it turning.
+    pub fn open(path: &Path, read_ahead: bool) -> Result<Self, String> {
+        let file = open_file(path, read_ahead).map_err(|error| format!("can't open the file: {error}"))?;
+        let size_bytes = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
         let stream = MediaSourceStream::new(Box::new(file), Default::default());
 
         let mut hint = Hint::new();
@@ -95,6 +139,7 @@ impl FileSession {
             scratch: Vec::new(),
             stereo: Vec::new(),
             duration_seconds,
+            size_bytes,
         })
     }
 
@@ -268,14 +313,14 @@ mod tests {
     #[test]
     fn reports_the_duration() {
         let path = write_wav("duration", 44100, 2, 2.0, 440.0);
-        let session = FileSession::open(&path).unwrap();
+        let session = FileSession::open(&path, true).unwrap();
         assert!((session.duration_seconds - 2.0).abs() < 0.01);
     }
 
     #[test]
     fn reads_chunks_one_after_another_without_gaps() {
         let path = write_wav("sequential", 44100, 2, 2.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         let first = session.read(0, 30000).unwrap();
         let second = session.read(30000, 30000).unwrap();
@@ -290,7 +335,7 @@ mod tests {
     #[test]
     fn seeks_to_the_exact_frame() {
         let path = write_wav("seek", 44100, 2, 3.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
         session.read(0, 1000).unwrap();
 
         let chunk = session.read(100_001, 500).unwrap();
@@ -303,7 +348,7 @@ mod tests {
     #[test]
     fn can_seek_back_to_the_start() {
         let path = write_wav("back", 44100, 2, 2.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
         session.read(0, 50000).unwrap();
 
         let chunk = session.read(0, 100).unwrap();
@@ -314,7 +359,7 @@ mod tests {
     #[test]
     fn returns_a_short_chunk_at_the_end_and_nothing_after() {
         let path = write_wav("end", 44100, 2, 1.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         let last = session.read(40000, 10000).unwrap();
         assert_eq!(last.frames.len(), 4100 * 2);
@@ -326,7 +371,7 @@ mod tests {
     #[test]
     fn reads_nothing_when_seeking_past_the_end() {
         let path = write_wav("past", 44100, 2, 1.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         let chunk = session.read(10_000_000, 1000).unwrap();
 
@@ -336,7 +381,7 @@ mod tests {
     #[test]
     fn doubles_mono_into_both_channels() {
         let path = write_wav("mono", 44100, 1, 1.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         let chunk = session.read(0, 100).unwrap();
 
@@ -347,7 +392,7 @@ mod tests {
     #[test]
     fn converts_other_sample_rates_to_44100() {
         let path = write_wav("resample", 22050, 2, 1.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         let chunk = session.read(0, 100_000).unwrap();
 
@@ -359,7 +404,7 @@ mod tests {
     #[test]
     fn seeks_inside_a_resampled_file() {
         let path = write_wav("resample-seek", 48000, 2, 2.0, 440.0);
-        let mut session = FileSession::open(&path).unwrap();
+        let mut session = FileSession::open(&path, true).unwrap();
 
         // 0.5 s is a whole number of source frames at 48 kHz, so the seek lands exactly.
         let chunk = session.read(22_050, 1000).unwrap();
@@ -372,7 +417,7 @@ mod tests {
     fn refuses_a_file_that_is_not_audio() {
         let path = std::env::temp_dir().join(format!("cdplayer-test-{}-not-audio.wav", std::process::id()));
         std::fs::write(&path, b"this is not a wav file at all").unwrap();
-        assert!(FileSession::open(&path).is_err());
+        assert!(FileSession::open(&path, true).is_err());
     }
 
     #[test]

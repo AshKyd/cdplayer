@@ -41,7 +41,9 @@ pub fn run() {
             commands::open_audio_file,
             commands::close_audio_file,
             commands::get_metadata,
-            commands::list_optical_volumes
+            commands::list_optical_volumes,
+            commands::get_drive_speed,
+            commands::set_drive_speed
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

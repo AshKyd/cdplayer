@@ -19,6 +19,8 @@ interface Options {
   fetchChunk?: (url: string) => Promise<Response>;
   /** Root of the `file-track` protocol, which differs by platform. Defaults to what Tauri reports. */
   baseUrl?: string;
+  /** False for files on a disc: Rust turns off the OS's read-ahead, so the drive gets steady small reads. */
+  readAhead?: boolean;
 }
 
 /** Splits headerless interleaved stereo `f32` bytes into a left and a right channel. */
@@ -44,14 +46,20 @@ export const openRustFileDecoder = async (
     invokeCommand = (command, args) => invoke(command, args),
     fetchChunk = (url) => fetch(url),
     baseUrl = customProtocolBaseUrl("file-track"),
+    readAhead = true,
   }: Options = {},
 ): Promise<FileDecoder> => {
-  const { id, duration_seconds } = await invokeCommand<{ id: number; duration_seconds: number }>("open_audio_file", { path });
+  const { id, duration_seconds, size_bytes } = await invokeCommand<{
+    id: number;
+    duration_seconds: number;
+    size_bytes: number;
+  }>("open_audio_file", { path, readAhead });
   /** The output frame the next read starts at. Rust carries on cheaply when it is where the last read ended. */
   let nextFrame = 0;
 
   const decoder: FileDecoder = {
     durationSeconds: duration_seconds,
+    sizeBytes: size_bytes,
     read: async () => {
       const response = await fetchChunk(`${baseUrl}${id}?start=${nextFrame}&count=${CHUNK_FRAMES}`);
       const body = await response.arrayBuffer();

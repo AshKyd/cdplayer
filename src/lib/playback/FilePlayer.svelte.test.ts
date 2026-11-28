@@ -3,7 +3,7 @@ import type { FileDecoder } from "$lib/files/FileDecoder";
 import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
-import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer } from "./FilePlayer.svelte";
+import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer, type ReadPace } from "./FilePlayer.svelte";
 import { memoryDiscMetadataStore } from "$lib/files/discMetadataCache";
 import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
@@ -13,11 +13,15 @@ const PIECES_PER_FILE = 2;
 
 const file = (name: string) => `/music/${name}`;
 
+/** Bytes per second of every fake file: a 320 kbps MP3. */
+const FILE_BYTES_PER_SECOND = 40_000;
+
 /** A decoder that hands out `PIECES_PER_FILE` pieces of silence. */
 const fakeDecoder = (pieces: number): FileDecoder & { closed: boolean; seekedTo: number | null } => {
   let remaining = pieces;
   const decoder = {
     durationSeconds: PIECE_SECONDS * pieces,
+    sizeBytes: PIECE_SECONDS * pieces * FILE_BYTES_PER_SECOND,
     closed: false,
     seekedTo: null as number | null,
     read: async () =>
@@ -41,6 +45,7 @@ const setup = ({
   metadataStore = memoryDiscMetadataStore(),
 } = {}) => {
   const problems: Problem[] = [];
+  const paces: ReadPace[] = [];
   /** File names whose tags were read off the "disc". */
   const tagsRead: string[] = [];
   const context = new FakeAudioContext();
@@ -52,6 +57,7 @@ const setup = ({
     prebufferSeconds: 0,
     onBeforePlay,
     onProblem: (problem) => problems.push(problem),
+    onReadPace: (pace) => paces.push(pace),
     resumeStore,
     metadataStore,
     readTags: async (path) => {
@@ -72,7 +78,7 @@ const setup = ({
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { context, handler, player, decoders, opened, problems, flush, resumeStore, metadataStore, tagsRead };
+  return { context, handler, player, decoders, opened, problems, paces, flush, resumeStore, metadataStore, tagsRead };
 };
 
 describe("FilePlayer", () => {
@@ -618,6 +624,32 @@ describe("FilePlayer", () => {
       expect(opened).toEqual(["long.flac", "long.flac"]);
       expect(decoders[1].seekedTo).toBe(16);
       expect(player.status).toBe("playing");
+      player.destroy();
+    });
+
+    it("reads fast to start, steady once the lead is full, and lets the drive go when stopped", async () => {
+      const { player, paces, flush } = setup({ piecesPerFile: 100 });
+      player.enqueue([file("long.flac")]);
+      await flush();
+
+      expect(paces).toEqual([{ pace: "fast" }, { pace: "steady", bytesPerSecond: FILE_BYTES_PER_SECOND }]);
+
+      player.stop();
+      expect(paces.at(-1)).toEqual({ pace: "idle" });
+    });
+
+    it("reads fast again after a seek outside what is buffered, then steady", async () => {
+      const { player, paces, flush } = setup({ piecesPerFile: 100 });
+      player.enqueue([file("long.flac")]);
+      await flush();
+      paces.length = 0;
+
+      void player.seek(120);
+      expect(paces).toEqual([{ pace: "fast" }]);
+      await vi.advanceTimersByTimeAsync(300);
+      await flush();
+
+      expect(paces).toEqual([{ pace: "fast" }, { pace: "steady", bytesPerSecond: FILE_BYTES_PER_SECOND }]);
       player.destroy();
     });
 

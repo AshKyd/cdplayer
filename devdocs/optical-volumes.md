@@ -11,7 +11,7 @@ Finds data and MP3 CDs, which the operating system mounts as folders. Audio CDs 
 
 ## API
 
-- `list_optical_volumes() -> { mount_path, label }[]`. `mount_path` is the folder with the disc's files. `label` is the disc's name.
+- `list_optical_volumes() -> { mount_path, label, device }[]`. `mount_path` is the folder with the disc's files. `label` is the disc's name. `device` is the drive, for [drive-speed.md](drive-speed.md): the mount table's device on macOS (`/dev/disk4`) and Linux (`/dev/sr0`), `\\.\D:` on Windows.
 - It also adds each returned `mount_path` to the fs plugin's scope (`app.fs_scope().allow_directory`, recursive). The plugin has no other scope, so the frontend can list a mounted disc's folders and read its playlists, and nothing else.
 - Playing a file does not go through the fs plugin: `open_audio_file` opens it in Rust.
 
