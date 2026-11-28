@@ -1,6 +1,6 @@
 # Release
 
-npm scripts that bump the version, build every platform, gather the bundles and make a draft GitHub release. Step-by-step instructions are in `RELEASING.md`.
+npm scripts that bump the version, build (macOS only for now), gather the bundles and make a draft GitHub release. Step-by-step instructions are in `RELEASING.md`.
 
 ## Files
 
@@ -12,8 +12,8 @@ npm scripts that bump the version, build every platform, gather the bundles and 
 ## Scripts
 
 - `npm run release:bump -- <version>`: `release.ts bump`, which checks the version with `parseRequestedVersion()` and runs `npm version <version>`. The version must be exact (`1.2.3` or `1.2.3-beta.1`, a leading `v` is dropped) and newer than the current one; `patch`, `minor` and `major` are refused. `npm version`'s `preversion` script runs `release.ts check`, `npm test` and `cargo deny check licenses`. Its `version` script runs `release.ts sync-version` and stages `Cargo.toml` and `Cargo.lock`. npm then commits (`chore: release v<version>`) and tags `v<version>`.
-- `npm run release:build`: `build:mac`, `notarise:mac` (upload only), then the three Docker builds.
-- `npm run release:collect`: `notarise:mac:staple`, then `release.ts collect`.
+- `npm run release:build`: `build:mac`, then `notarise:mac` (upload only). macOS only for now; the Docker builds are run by hand if wanted.
+- `npm run release:collect`: `notarise:mac:staple`, then `release.ts collect --partial`, so missing Linux and Windows bundles are reported but don't stop the release.
 - `npm run release:publish`: `release.ts publish`.
 
 ## Behaviour

@@ -11,16 +11,16 @@ Details: `devdocs/release.md`.
    npm run release:bump -- 0.2.0
    ```
    This checks the tree is clean and on `main`, runs the tests and the licence check, sets the version in `package.json`, `Cargo.toml` and `Cargo.lock`, and makes a `chore: release v<version>` commit and a `v<version>` tag. Nothing is pushed.
-2. Build every platform and send the `.dmg` to Apple:
+2. Build macOS and send the `.dmg` to Apple:
    ```bash
    npm run release:build
    ```
-   Apple checks the `.dmg` while the Linux and Windows builds run.
+   Releases are macOS only for now. To add Linux or Windows bundles, build them with the `docker:*` scripts (`BUILDING.md`) before collecting.
 3. Staple the `.dmg` and gather the files:
    ```bash
    npm run release:collect
    ```
-   If Apple hasn't finished, it stops and says so. Run it again later. The files go to `release/v<version>/assets`, with a `SHA256SUMS`.
+   If Apple hasn't finished, it stops and says so. Run it again later. The files go to `release/v<version>/assets`, with a `SHA256SUMS`. Platforms with no bundle are listed as missing and left out.
 4. Edit the release notes in `release/v<version>/notes.md`. They're drafted from the `feat:` and `bug:` commits since the last tag.
 5. Push and make a draft GitHub release:
    ```bash
@@ -41,8 +41,4 @@ Details: `devdocs/release.md`.
   ```
   ```bash
   git reset --hard HEAD~1
-  ```
-- To release without some platforms, skip the staple step and collect directly:
-  ```bash
-  node scripts/release/release.ts collect --partial
   ```
