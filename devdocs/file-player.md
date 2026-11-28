@@ -13,10 +13,10 @@ Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist
 
 ## API
 
-- `new FilePlayer({ handler, openDecoder, prebufferSeconds, leadSeconds, onBeforePlay, onProblem, resumeStore })`: all optional. `resumeStore` defaults to `localStorageResumeStore()`; tests pass `memoryResumeStore()`. Tests pass a fake `handler` and `openDecoder(path)`. `onProblem(problem)` gets files that can't be played and warnings about damaged ones; the page shows them as toasts ([notifications.md](notifications.md)).
+- `new FilePlayer({ handler, openDecoder, readTags, prebufferSeconds, leadSeconds, onBeforePlay, onProblem, resumeStore, metadataStore })`: all optional. `resumeStore` defaults to `localStorageResumeStore()`; tests pass `memoryResumeStore()`. `metadataStore` defaults to `keyValueDiscMetadataStore()`; tests pass `memoryDiscMetadataStore()` (see the metadata cache in [file-metadata.md](file-metadata.md)). Tests pass a fake `handler` and `openDecoder(path)`. `onProblem(problem)` gets files that can't be played and warnings about damaged ones; the page shows them as toasts ([notifications.md](notifications.md)).
 - State (`$state`): `status` (`idle | loading | playing | buffering | paused`), `tracks` (the whole playlist), `currentIndex`, `positionSeconds`, `interrupted`. Derived: `current`, `durationSeconds`, `isActive`.
 - `enqueue(paths, { play })`: adds to the playlist; starts playing the first new file if idle, unless `play` is `false`.
-- `loadDisc({ paths, discKey, autoplay })`: replaces the playlist with an MP3 disc's files and resumes it if it was the last disc played (see Resuming).
+- `loadDisc({ paths, discKey, autoplay })`: replaces the playlist with an MP3 disc's files and resumes it if it was the last disc played (see Resuming). Tags and lengths come from the metadata cache when it was the last disc loaded.
 - `playFrom(track)`, `playPause()`, `pause()`, `resume()`, `togglePause()`, `next()`, `previous()`, `seek(seconds)`, `stop()`, `clear()`, `destroy()`.
 - `release()`: like `stop()` but leaves the handler alone. Called when another player takes the handler.
 - `readWaveform(target)`: forwards to the handler, for the visualiser.
@@ -45,7 +45,7 @@ Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist
 
 ## Limits
 
-- No tags: the title is the file name, with no artist, album or cover. So Last.fm ignores files.
+- No cover art, and Last.fm ignores files.
 - Titles and artists come from the file's tags when it has them, read after the files are added ([file-metadata.md](file-metadata.md)); otherwise the title is the file name.
 - Needs Tauri: files are opened by path, which only the Tauri drop event or a disc listing gives. It does nothing in a plain browser.
 - A dropped playlist is not saved (an MP3 disc's place is), and can't be reordered or have single files removed.

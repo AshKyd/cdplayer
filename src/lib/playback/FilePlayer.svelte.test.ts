@@ -4,6 +4,7 @@ import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
 import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer } from "./FilePlayer.svelte";
+import { memoryDiscMetadataStore } from "$lib/files/discMetadataCache";
 import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
@@ -37,8 +38,11 @@ const setup = ({
   piecesPerFile = PIECES_PER_FILE,
   tagsByName = {} as Record<string, FileTag[]>,
   resumeStore = memoryResumeStore(),
+  metadataStore = memoryDiscMetadataStore(),
 } = {}) => {
   const problems: Problem[] = [];
+  /** File names whose tags were read off the "disc". */
+  const tagsRead: string[] = [];
   const context = new FakeAudioContext();
   const handler = new WebAudioHandler({ createContext: () => context as unknown as AudioContext });
   const decoders: ReturnType<typeof fakeDecoder>[] = [];
@@ -49,7 +53,12 @@ const setup = ({
     onBeforePlay,
     onProblem: (problem) => problems.push(problem),
     resumeStore,
-    readTags: async (path) => tagsByName[path.split("/").at(-1) ?? path] ?? [],
+    metadataStore,
+    readTags: async (path) => {
+      const name = path.split("/").at(-1) ?? path;
+      tagsRead.push(name);
+      return tagsByName[name] ?? [];
+    },
     openDecoder: async (path) => {
       const name = path.split("/").at(-1) ?? path;
       opened.push(name);
@@ -63,7 +72,7 @@ const setup = ({
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { context, handler, player, decoders, opened, problems, flush, resumeStore };
+  return { context, handler, player, decoders, opened, problems, flush, resumeStore, metadataStore, tagsRead };
 };
 
 describe("FilePlayer", () => {
@@ -196,6 +205,91 @@ describe("FilePlayer", () => {
       player.stop();
 
       expect(resumeStore.load()).toEqual(savedOnB);
+    });
+  });
+
+  describe("metadata cache", () => {
+    const discPaths = [file("a.mp3"), file("b.mp3")];
+    const tagsByName = { "a.mp3": [{ key: "TIT2", value: "Intro", standard: "TrackTitle" }] };
+
+    it("reads a new disc's tags and caches them", async () => {
+      const { player, flush, metadataStore, tagsRead } = setup({ tagsByName });
+
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await flush();
+
+      expect(tagsRead).toEqual(["a.mp3", "b.mp3"]);
+      expect(player.tracks.map(({ title }) => title)).toEqual(["Intro", "b"]);
+      expect(metadataStore.saved).toEqual({
+        discKey: "disc",
+        files: [
+          { tags: tagsByName["a.mp3"], durationSeconds: 0 },
+          { tags: [], durationSeconds: 0 },
+        ],
+      });
+    });
+
+    it("fills the same disc from the cache next time, without reading the files", async () => {
+      const metadataStore = memoryDiscMetadataStore();
+      await metadataStore.save("disc", [
+        { tags: tagsByName["a.mp3"], durationSeconds: 180 },
+        { tags: [], durationSeconds: 90 },
+      ]);
+      const { player, flush, tagsRead } = setup({ tagsByName: {}, metadataStore });
+
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await flush();
+
+      expect(tagsRead).toEqual([]);
+      expect(player.tracks.map(({ title, durationSeconds }) => [title, durationSeconds])).toEqual([
+        ["Intro", 180],
+        ["b", 90],
+      ]);
+    });
+
+    it("reads another disc's tags and replaces the cached disc", async () => {
+      const metadataStore = memoryDiscMetadataStore();
+      await metadataStore.save("old disc", [{ tags: [], durationSeconds: 10 }]);
+      const { player, flush, tagsRead } = setup({ tagsByName, metadataStore });
+
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await flush();
+
+      expect(tagsRead).toEqual(["a.mp3", "b.mp3"]);
+      expect(metadataStore.saved?.discKey).toBe("disc");
+    });
+
+    it("caches lengths as files are opened", async () => {
+      const { player, flush, metadataStore } = setup({ tagsByName });
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await flush();
+
+      expect(metadataStore.saved?.files.map(({ durationSeconds }) => durationSeconds)).toEqual([
+        PIECE_SECONDS * PIECES_PER_FILE,
+        PIECE_SECONDS * PIECES_PER_FILE,
+      ]);
+      player.destroy();
+    });
+
+    it("keeps the cache when the disc is stopped and ejected", async () => {
+      const { player, flush, metadataStore } = setup({ tagsByName });
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await flush();
+
+      player.stop();
+      player.clear();
+
+      expect(metadataStore.saved?.discKey).toBe("disc");
+    });
+
+    it("never caches dropped files", async () => {
+      const { player, flush, metadataStore } = setup({ tagsByName });
+
+      player.enqueue(discPaths);
+      await flush();
+      player.destroy();
+
+      expect(metadataStore.saved).toBeNull();
     });
   });
 

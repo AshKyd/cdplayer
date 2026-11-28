@@ -34,6 +34,7 @@ See [musicbrainz.md](devdocs/musicbrainz.md).
 - Rust decodes them with symphonia. They play gaplessly through the same audio engine as CDs.
 - Mounted data or MP3 CDs load on their own. Top-level M3U, M3U8 or PLS playlists set the order; otherwise files play in natural path order.
 - Titles, artists, albums and track numbers come from tags, read one file at a time so the drive doesn't seek back and forth.
+- The last MP3 disc's tags and track lengths are remembered, so putting it back (or reopening the app) shows the full track list straight away.
 - Pausing releases the file so the disc can be ejected.
 - Files that can't be played show as toast notifications.
 

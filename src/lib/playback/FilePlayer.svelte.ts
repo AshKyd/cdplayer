@@ -1,3 +1,4 @@
+import { keyValueDiscMetadataStore, type CachedFileMetadata, type DiscMetadataStore } from "$lib/files/discMetadataCache";
 import { readFileTags, type FileTag } from "$lib/files/fileMetadata";
 import { applyTags, createFileTrack, type FileTrack } from "$lib/files/fileTrack";
 import type { FileDecoder } from "$lib/files/FileDecoder";
@@ -34,6 +35,8 @@ interface Options {
   onProblem?: (problem: Problem) => void;
   /** Keeps an MP3 disc's place between runs; defaults to `localStorage`, shared with `CDPlayer`. Tests pass `memoryResumeStore()`. */
   resumeStore?: ResumeStore;
+  /** Keeps the last MP3 disc's tags and lengths between runs; defaults to IndexedDB. Tests pass `memoryDiscMetadataStore()`. */
+  metadataStore?: DiscMetadataStore;
 }
 
 /** Save the resume point at most this often while playing (and whenever the file changes). */
@@ -121,6 +124,12 @@ export class FilePlayer {
   #discKey: string | null = null;
   /** File and position of the last save, so `#syncPosition()` doesn't write every frame. */
   #lastSaved = { index: -1, positionSeconds: -Infinity };
+  #metadataStore: DiscMetadataStore;
+  /**
+   * True once every file on the disc has its tags (read or from the cache). Until then nothing is saved,
+   * so a half-read disc is never cached as if its files had no tags.
+   */
+  #hasDiscMetadata = false;
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -131,8 +140,10 @@ export class FilePlayer {
     onBeforePlay = () => {},
     onProblem = () => {},
     resumeStore = localStorageResumeStore(),
+    metadataStore = keyValueDiscMetadataStore(),
   }: Options = {}) {
     this.#resumeStore = resumeStore;
+    this.#metadataStore = metadataStore;
     this.#handler = handler;
     this.#onProblem = onProblem;
     this.#openDecoder = openDecoder;
@@ -165,11 +176,20 @@ export class FilePlayer {
   enqueue(paths: string[], { play = true } = {}): void {
     if (paths.length === 0) return;
     const firstNewIndex = this.tracks.length;
+    // Titles show the file names first; playback never waits on tags.
+    void this.#loadTags(this.#addTracks(paths));
+    this.#playAdded(firstNewIndex, { play });
+  }
+
+  /** Adds files to the end of the playlist, titled from their names, and returns the new tracks. */
+  #addTracks(paths: string[]): FileTrack[] {
     const newTracks = paths.map(createFileTrack);
     this.tracks.push(...newTracks);
-    // Titles show the file names first; playback never waits on tags.
-    void this.#loadTags(newTracks.map(({ id, path }) => ({ id, path })));
+    return newTracks;
+  }
 
+  /** Starts playing at `firstNewIndex` if idle (and `play`), or has a running decode loop pick up the added files. */
+  #playAdded(firstNewIndex: number, { play }: { play: boolean }): void {
     if (this.status === "idle") {
       if (play) void this.#start(firstNewIndex, 0);
       return;
@@ -182,7 +202,7 @@ export class FilePlayer {
    * on an optical drive, reading several files at once makes the laser seek back and forth between them.
    * Tracks are found again by id because the playlist may have been cleared while the tags were being read.
    */
-  #loadTags(files: { id: string; path: string }[]): Promise<void> {
+  #loadTags(files: readonly { id: string; path: string }[]): Promise<void> {
     return files.reduce(
       (previous, { id, path }) => previous.then(async () => this.#fillTags(id, await this.#readTags(path))),
       Promise.resolve(),
@@ -203,17 +223,19 @@ export class FilePlayer {
     this.#stopKeepingResumePoint();
     this.tracks = [];
     this.#discKey = null;
+    this.#hasDiscMetadata = false;
   }
 
   /**
    * Replaces the playlist with an MP3 disc's files. If the last disc played was this one (same `discKey`),
    * carries on from where it was: playing if `autoplay`, otherwise paused there, waiting for Play.
    * Any other disc forgets the saved point and starts from the top (playing only if `autoplay`).
+   * Tags come from the metadata cache when this was the last disc loaded, otherwise from the files.
    */
   loadDisc({ paths, discKey, autoplay }: { paths: string[]; discKey: string; autoplay: boolean }): void {
     this.clear();
-    this.enqueue(paths, { play: false });
     this.#discKey = discKey;
+    void this.#loadDiscMetadata(discKey, this.#addTracks(paths));
 
     const resume = resumeFileFor({ point: this.#resumeStore.load(), discKey, trackCount: this.tracks.length });
     if (!resume) {
@@ -345,6 +367,44 @@ export class FilePlayer {
     this.status = "paused";
     this.#saveResumePoint();
     await this.#handler.suspend();
+  }
+
+  /* ── Metadata cache ─────────────────────────────────────────────────────────────────────────── */
+
+  /**
+   * Fills a disc's tags and lengths from the cache, or reads the tags from the files and caches them.
+   * Only the last disc is cached, so a disc that isn't it is read and then takes its place.
+   * Matched by playlist index: `discKey` includes the files' paths in order, so the same key means the same files.
+   */
+  async #loadDiscMetadata(discKey: string, tracks: FileTrack[]): Promise<void> {
+    const isStillThisDisc = () => this.#discKey === discKey && this.tracks[0]?.id === tracks[0]?.id;
+    const cached = await this.#metadataStore.load(discKey).catch(() => null);
+    if (!isStillThisDisc()) return;
+
+    if (cached?.length === tracks.length) {
+      tracks.forEach(({ id }, index) => this.#fillCachedMetadata(id, cached[index]));
+      this.#hasDiscMetadata = true;
+      return;
+    }
+
+    await this.#loadTags(tracks);
+    if (!isStillThisDisc()) return;
+    this.#hasDiscMetadata = true;
+    this.#saveDiscMetadata();
+  }
+
+  #fillCachedMetadata(id: string, { tags, durationSeconds }: CachedFileMetadata): void {
+    this.#fillTags(id, tags);
+    const track = this.tracks.find((candidate) => candidate.id === id);
+    // A file opened while the cache was being read already has its real length.
+    if (track && track.durationSeconds === 0) track.durationSeconds = durationSeconds;
+  }
+
+  /** Caches the disc's tags and lengths, once every file's tags are in. Dropped files are never cached. */
+  #saveDiscMetadata(): void {
+    if (this.#discKey === null || !this.#hasDiscMetadata) return;
+    const files = this.tracks.map(({ tags, durationSeconds }) => ({ tags, durationSeconds }));
+    void this.#metadataStore.save(this.#discKey, files).catch(() => {});
   }
 
   /* ── Resume point ───────────────────────────────────────────────────────────────────────────── */
@@ -539,7 +599,10 @@ export class FilePlayer {
         opened.close();
         return null;
       }
+      // A length learned for the first time is cached, so the track list shows it next time too.
+      const isNewLength = track.durationSeconds !== opened.durationSeconds;
       track.durationSeconds = opened.durationSeconds;
+      if (isNewLength) this.#saveDiscMetadata();
       opened.onDamagedAudio = (damagedPackets) => {
         if (hasWarnedOfDamage) return;
         hasWarnedOfDamage = true;
