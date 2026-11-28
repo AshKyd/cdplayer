@@ -7,7 +7,7 @@ The "About" section of the settings window: app icon, name, version, build date,
 - `src/lib/components/AboutSettings/AboutSettings.svelte`: the section.
 - `src/lib/about/attributions.ts`: `ATTRIBUTIONS` (package names and copyright holders) and `attributionParagraph()`.
 - `src/lib/about/buildInfo.ts`: `APP_NAME`, `APP_VERSION`, `BUILD_DATE`.
-- `static/cd.svg`: the app icon source, shown on the page. The files in `src-tauri/icons` are rendered from it: the disc is scaled to 840 px inside a 1024 px transparent canvas (macOS icon grid, about 100 px margin), then `tauri icon` makes the sizes. Redo this if `cd.svg` changes.
+- `static/app-icon.png`: the icon shown on the page, a 256 px copy of `src-tauri/icon-sources/default.png` (`sips -Z 256 src-tauri/icon-sources/default.png --out static/app-icon.png`). Re-make it when the icon changes. The bundled app icons are made separately ([app-icons.md](app-icons.md)).
 
 ## Behaviour
 

@@ -5,7 +5,7 @@
 
 <div class="about">
   <header class="identity">
-    <img src="/cd.svg" alt="" width="72" height="72" />
+    <img src="/app-icon.png" alt="" width="72" height="72" />
     <div>
       <h2>{APP_NAME}</h2>
       <p class="muted">Version {APP_VERSION} · built {BUILD_DATE}</p>
