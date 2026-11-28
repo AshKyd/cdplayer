@@ -84,7 +84,7 @@ Notarising the `.dmg` also covers the `.app` inside it. Hand out the stapled `.d
 To build and notarise in one go, waiting for Apple (can take hours), use `npm run build:mac:notarise` instead. Check its `.app` with:
 
 ```bash
-spctl -a -vv src-tauri/target/universal-apple-darwin/release/bundle/macos/cdplayer.app
+spctl -a -vv src-tauri/target/universal-apple-darwin/release/bundle/macos/CDPlayer.app
 ```
 
 It should print `accepted` and `source=Notarized Developer ID`.

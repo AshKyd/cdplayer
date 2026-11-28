@@ -21,7 +21,7 @@
 
 ## Checking a build
 
-- `src-tauri/target/<target>/release/bundle/macos/cdplayer.app/Contents/Resources` should hold `Assets.car` and `icon.icns`.
+- `src-tauri/target/<target>/release/bundle/macos/CDPlayer.app/Contents/Resources` should hold `Assets.car` and `icon.icns`.
 - `plutil -p <app>/Contents/Info.plist | grep -i icon` should show `CFBundleIconName => AppIcon`.
 - Finder and the Dock cache icons. Open the new `.app` from its build folder, or move it to `/Applications` again, to see a change.
 
