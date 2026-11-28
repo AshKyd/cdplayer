@@ -21,7 +21,7 @@ Plays data and MP3 CDs: notices a mounted disc, works out which files to play an
 
 - The watcher polls every 3 s, also during playback. The list comes from the OS mount table, so it never touches the disc, and it is how an eject is noticed.
 - The loader tries each new disc once per insertion. It does nothing when `canLoad()` is false. The page's `canLoad` is: no audio disc in the drive (`noDisc`, not still reading), and the `FilePlayer` is not active. A disc mounted at that moment is not retried later.
-- The page's `onFiles` replaces the file player's playlist, switches to files mode and enqueues the paths, playing them only if autoplay is on in settings. `onRemoved` clears the playlist and goes back to the drive, if the playlist holds files from that disc.
+- The page's `onFiles` switches to files mode and calls `FilePlayer.loadDisc()` with the paths, a `filesDiscKey()` of the disc's name and files, and the autoplay setting. The same disc carries on where it was left ([file-player.md](file-player.md)). `onRemoved` clears the playlist and goes back to the drive, if the playlist holds files from that disc.
 - `listAudioFiles` order:
   1. Playlists in the top level of the disc only: `.m3u`, then `.m3u8`, then `.pls`, then by name. The first with at least one playable entry decides the order.
   2. Otherwise every audio file on the disc, found by walking all folders, sorted by path (folder by folder, case-insensitive, digits as numbers, so `2.mp3` is before `10.mp3`).

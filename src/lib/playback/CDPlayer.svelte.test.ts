@@ -3,6 +3,7 @@ import type { Toc, Track } from "$lib/disc/types";
 import type { DiscMetadata } from "$lib/metadata/types";
 import { CDPlayer } from "./CDPlayer.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
+import { memoryResumeStore, type ResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
 /** 3000 sectors: 40 s. The player fetches 1 s, then 5 s chunks. */
@@ -35,7 +36,19 @@ const metadataFor = (album: string): DiscMetadata => ({
  * `deliverChunk()`, so a test decides when the drive answers. `disc.toc` is the disc in the drive (`null` is
  * an empty drive) and `lookups.loadMetadata` is what the metadata lookup does.
  */
-const setup = ({ prebufferSeconds = 0, fadeSeconds = 0, onDiscChange = (_toc: Toc | null) => {} } = {}) => {
+const setup = ({
+  prebufferSeconds = 0,
+  fadeSeconds = 0,
+  onDiscChange = (_toc: Toc | null) => {},
+  resumeStore = memoryResumeStore(),
+  isAutoplayEnabled = () => false,
+}: {
+  prebufferSeconds?: number;
+  fadeSeconds?: number;
+  onDiscChange?: (toc: Toc | null) => void;
+  resumeStore?: ResumeStore;
+  isAutoplayEnabled?: () => boolean;
+} = {}) => {
   const context = new FakeAudioContext();
   const handler = new WebAudioHandler({
     createContext: () => context as unknown as AudioContext,
@@ -72,6 +85,8 @@ const setup = ({ prebufferSeconds = 0, fadeSeconds = 0, onDiscChange = (_toc: To
     loadMetadata: (found) => lookups.loadMetadata(found),
     prebufferSeconds,
     onDiscChange,
+    resumeStore,
+    isAutoplayEnabled,
   });
 
   /** Looks at the drive and lets the metadata lookup finish, so the player is ready to play. */
@@ -686,6 +701,7 @@ describe("CDPlayer", () => {
         loadToc: async () => toc,
         loadMetadata: lookup,
         isMetadataLookupEnabled: () => false,
+        resumeStore: memoryResumeStore(),
       });
 
       await player.checkDisc();
@@ -705,6 +721,7 @@ describe("CDPlayer", () => {
         loadToc: async () => toc,
         loadMetadata: async () => metadataFor("First Album"),
         isAutoplayEnabled: () => autoplay,
+        resumeStore: memoryResumeStore(),
       });
 
       await player.checkDisc();
@@ -872,6 +889,139 @@ describe("CDPlayer", () => {
 
       expect(requestedUrls.at(-1)).toContain("/track/1?start=0");
       expect(player.queue.map(({ number }) => number)).toEqual([1]);
+    });
+  });
+
+  describe("resuming", () => {
+    /** A player whose resume point lives in `resumeStore`, as a reopened app or a reinserted disc would find it. */
+    const reopen = async ({
+      resumeStore = memoryResumeStore(),
+      isAutoplayEnabled = (): boolean => false,
+    }: { resumeStore?: ResumeStore; isAutoplayEnabled?: () => boolean } = {}) => {
+      const parts = setup({ resumeStore, isAutoplayEnabled });
+      await parts.ready();
+      return parts;
+    };
+
+    /** Plays the disc from track 1, 10 s in, pauses and closes the app; returns the store holding that point. */
+    const savedAtTenSeconds = async () => {
+      const resumeStore = memoryResumeStore();
+      const { player } = await reopen({ resumeStore });
+      void player.playQueue(discTracks, 10);
+      await player.pause();
+      player.destroy();
+      return resumeStore;
+    };
+
+    it("carries on, paused, from the saved track and position when the app reopens with the same disc", async () => {
+      const resumeStore = await savedAtTenSeconds();
+
+      const { player, requestedUrls } = await reopen({ resumeStore });
+
+      expect(player.status).toBe("paused");
+      expect(player.trackNumber).toBe(1);
+      expect(player.positionSeconds).toBe(10);
+      expect(player.queue.map(({ number }) => number)).toEqual([1, 2, 3]);
+      expect(requestedUrls.at(-1)).toContain("/track/1?start=750");
+    });
+
+    it("plays straight away from the saved position when autoplay is on", async () => {
+      const resumeStore = await savedAtTenSeconds();
+
+      const { player, deliverChunk } = await reopen({ resumeStore, isAutoplayEnabled: () => true });
+      await deliverChunk();
+
+      expect(player.status).toBe("playing");
+      expect(player.positionSeconds).toBe(10);
+    });
+
+    it("carries on when the same disc is ejected and put back", async () => {
+      const resumeStore = memoryResumeStore();
+      const { player, disc, ready } = await reopen({ resumeStore });
+      void player.playFrom(discTracks[1]);
+      await player.pause();
+
+      disc.toc = null;
+      await player.checkDisc();
+      disc.toc = toc;
+      await ready();
+
+      expect(player.status).toBe("paused");
+      expect(player.queue.map(({ number }) => number)).toEqual([2, 3]);
+    });
+
+    it("keeps the point when a read fails because the disc was ejected mid-play", async () => {
+      const resumeStore = memoryResumeStore();
+      const { player, disc, drive, deliverChunk } = await reopen({ resumeStore });
+      drive.chunkStatus = 500;
+      void player.playFrom(discTracks[1]);
+      disc.toc = null;
+      await deliverChunk();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(player.status).toBe("noDisc");
+      expect(resumeStore.load()).toMatchObject({ kind: "cd", queueTrackNumbers: [2, 3] });
+    });
+
+    it("starts a different disc from the top, and forgets the old disc's point", async () => {
+      const resumeStore = await savedAtTenSeconds();
+
+      const other = setup({ resumeStore });
+      other.disc.toc = { tracks: [shortTrack(1)], leadout_sector: 50 };
+      await other.ready();
+      expect(other.player.status).toBe("ready");
+      expect(other.player.trackNumber).toBeNull();
+      expect(resumeStore.load()).toBeNull();
+
+      // The first disc put back in now starts from the top too.
+      other.disc.toc = toc;
+      await other.ready();
+      expect(other.player.status).toBe("ready");
+      expect(other.player.trackNumber).toBeNull();
+    });
+
+    it("starts from the top when an MP3 disc was played since", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save({ kind: "files", discKey: "an mp3 disc", index: 0, positionSeconds: 30 });
+
+      const { player } = await reopen({ resumeStore });
+
+      expect(player.status).toBe("ready");
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("forgets the point when the user stops", async () => {
+      const resumeStore = await savedAtTenSeconds();
+      const { player } = await reopen({ resumeStore });
+
+      player.stop();
+
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("forgets the point when the queue plays to the end", async () => {
+      const resumeStore = memoryResumeStore();
+      const { player, context, deliverChunk } = await reopen({ resumeStore });
+      void player.playFrom(discTracks[2]);
+      await deliverChunk();
+
+      context.sources[0].finish();
+
+      expect(player.status).toBe("ready");
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("saves the position about once a second while playing", async () => {
+      const resumeStore = memoryResumeStore();
+      const { player, context, deliverChunk } = await reopen({ resumeStore });
+      void player.playFrom(discTracks[0]);
+      await deliverChunk();
+      await deliverChunk();
+
+      context.currentTime += 3;
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(resumeStore.load()?.positionSeconds).toBeGreaterThanOrEqual(2);
     });
   });
 

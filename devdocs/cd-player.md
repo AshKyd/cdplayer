@@ -7,6 +7,8 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 - `src/lib/playback/CDPlayer.svelte.ts`: the class (Svelte 5 runes).
 - `src/lib/playback/playerMachine.ts`: the states, events and `transition()` rules.
 - `src/lib/playback/navigation.ts`: `tracksFrom()` and `previousStep()`.
+- `src/lib/playback/resumePoint.ts`: `ResumePoint` (CD or files), `ResumeStore`, `localStorageResumeStore()`, `memoryResumeStore()` and `resumeQueueFor()`. Shared with `FilePlayer` ([file-player.md](file-player.md)).
+- `src/lib/disc/tocFingerprint.ts`: `tocFingerprint()`, which tells discs apart for resuming.
 - `src/lib/disc/DiscWatcher.svelte.ts` and `src/lib/metadata/`: used by the class for the disc and its names.
 - `src/lib/playback/chunks.ts`: start sector, chunk size, URL and `TrackSpan` helpers.
 - `src/lib/disc/cdTrackUrl.ts`: `cdTrackBaseUrl()`, the platform's root URL for the `cd-track` protocol.
@@ -14,7 +16,7 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 
 ## API
 
-- `new CDPlayer({ handler, fetchChunk, baseUrl, loadToc, loadMetadata, isMetadataLookupEnabled, isAutoplayEnabled, discCheckIntervalMs, prebufferSeconds, onBeforePlay })`: all optional. `onBeforePlay` is called when a run starts, so the file player ([file-player.md](file-player.md)), which shares the handler, can let go of it. `prebufferSeconds` defaults to 5; the default handler always fades by 100 ms on play and pause. `isMetadataLookupEnabled` defaults to the `musicBrainzEnabled` setting; when false the lookup is skipped and the disc is `ready` with no error. Tests pass a `WebAudioHandler` on a fake `AudioContext`, a fake chunk fetch, a fake drive (`loadToc`) and a fake lookup (`loadMetadata`). `baseUrl` is the `cd-track` protocol root, by default from `cdTrackBaseUrl()`.
+- `new CDPlayer({ handler, fetchChunk, baseUrl, loadToc, loadMetadata, isMetadataLookupEnabled, isAutoplayEnabled, discCheckIntervalMs, prebufferSeconds, onBeforePlay, onDiscChange, resumeStore })`: all optional. `resumeStore` defaults to `localStorageResumeStore()` (key `cdplayer.resumePoint`); tests pass `memoryResumeStore()`. `onBeforePlay` is called when a run starts, so the file player ([file-player.md](file-player.md)), which shares the handler, can let go of it. `prebufferSeconds` defaults to 5; the default handler always fades by 100 ms on play and pause. `isMetadataLookupEnabled` defaults to the `musicBrainzEnabled` setting; when false the lookup is skipped and the disc is `ready` with no error. Tests pass a `WebAudioHandler` on a fake `AudioContext`, a fake chunk fetch, a fake drive (`loadToc`) and a fake lookup (`loadMetadata`). `baseUrl` is the `cd-track` protocol root, by default from `cdTrackBaseUrl()`.
 - `start()`: starts watching the drive for a disc. `destroy()`: stops watching and stops the audio. `checkDisc()`: looks at the drive now (does nothing while playing, loading or buffering).
 - Disc state: `status`, `tracks` (the disc's tracks, empty with no disc), `metadata` (`DiscMetadata` or `null`), `metadataError`, `discError` (why there is no disc) and `readingDisc` (the drive is slow to report its TOC).
 - Playback state: `trackNumber`, `positionSeconds`, `durationSeconds` (length of the current track), `error`, `queue`, `unreadableSectors`, `interrupted`.
@@ -55,6 +57,10 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
   - `seek()` calls `skipTo()` when the target is inside audio that is still buffered. Otherwise (further ahead than is buffered, or back in audio that has played out) it restarts the current track from the target, keeping the rest of the queue.
 - Chunk URLs are built on `cdTrackBaseUrl()`: `cd-track://localhost/` on macOS and Linux, `http://cd-track.localhost/` on Windows and Android. It asks Tauri's `convertFileSrc` for the platform prefix, and falls back to the first form outside Tauri.
 - The class owns a `DiscWatcher` ([disc-watcher.md](disc-watcher.md)). While no audio is playing (paused counts as not playing) it polls for the disc; a change stops any playback, clears the tracks and metadata, and starts a new lookup (or goes to `noDisc`). A failed chunk read stops playback and checks the drive straight away.
+- Resuming: the queue's track numbers, the position in the current track and the disc's `tocFingerprint()` are saved as a `ResumePoint`. They are saved when a run starts, on `pause()`, `next()` and an instant `seek()`, and about once a second while playing (`#syncPosition()`).
+  - When a disc is ready (after the metadata lookup) and the saved point has the same fingerprint, the saved queue is played from the saved position. With autoplay off it is paused straight away, so it waits at that point for Play (the first chunk is still read). With autoplay on it plays.
+  - A different disc clears the point and starts as normal, from the top. The old disc then starts from the top too. The point is shared with `FilePlayer`, so an MP3 disc played in between also counts as a different disc.
+  - The point is kept when the app closes, the disc is ejected, or a read fails (usually an eject). It is cleared by `stop()`, by the queue playing to the end, and by `release()` (the file player taking over).
 - The UI is described in [ui.md](ui.md). It only reads state and calls `playFrom()`, `playPause()`, `previous()`, `next()` and `seek()`. `enqueue()` and `clearQueue()` are not used by it yet.
 
 ## Known issues
@@ -72,6 +78,8 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 - Unreadable sectors are silent, not interpolated, so a click or dropout is audible. Damage the drive reports as read fine is not detected.
 - PCM conversion runs on the main thread. If it causes jank, move it to a Web Worker.
 - The disc is not checked while audio is playing, loading or buffering, or while a chunk is being read. It is checked while paused, so an eject or swap during a pause is noticed and playback is torn down.
+- Two copies of the same pressing have the same fingerprint, so either resumes the other's point.
+- Closing the app loses up to a second of position, since nothing is saved on close.
 - Only tested with the Rust bridge on macOS. Windows and Linux are untested. The Windows/Android URL form comes from Tauri's `convertFileSrc` and is only tested against a stand-in for it.
 
 ## Limits
@@ -81,5 +89,5 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 
 ## Tests
 
-- `npm test` covers `pcm.ts`, `chunks.ts` (including `currentSpanIndex` and `chunkUrl`), `cdTrackUrl.ts` and `CDPlayer` itself: loading, buffering, pausing from each state, interruptions, position latency, `clearQueue()`, `next()`, `seek()` and `stop()`. These run on `FakeAudioContext` (`FakeAudioContext.testing.ts`, a clock and state the test controls) and a fake chunk fetch that answers when the test says.
+- `npm test` covers `pcm.ts`, `chunks.ts` (including `currentSpanIndex` and `chunkUrl`), `cdTrackUrl.ts` and `CDPlayer` itself: loading, buffering, pausing from each state, interruptions, position latency, `clearQueue()`, `next()`, `seek()`, `stop()` and resuming. `resumePoint.test.ts` covers the store and `resumeQueueFor()`. These run on `FakeAudioContext` (`FakeAudioContext.testing.ts`, a clock and state the test controls) and a fake chunk fetch that answers when the test says.
 - Real audio output, gapless quality by ear and a real drive are tested by hand.

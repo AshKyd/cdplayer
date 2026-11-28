@@ -9,12 +9,14 @@ Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist
 - `src/lib/files/RustFileDecoder.ts`: the real decoder, reading chunks from Rust.
 - `src/lib/files/fileTrack.ts`: `FileTrack` and `createFileTrack()`.
 - `src/lib/files/audioFiles.ts`: `isAudioPath()`, `audioPathsFrom()`.
+- `src/lib/playback/resumePoint.ts`: the resume point shared with `CDPlayer`, `filesDiscKey()` and `resumeFileFor()`.
 
 ## API
 
-- `new FilePlayer({ handler, openDecoder, prebufferSeconds, leadSeconds, onBeforePlay, onProblem })`: all optional. Tests pass a fake `handler` and `openDecoder(path)`. `onProblem(problem)` gets files that can't be played and warnings about damaged ones; the page shows them as toasts ([notifications.md](notifications.md)).
+- `new FilePlayer({ handler, openDecoder, prebufferSeconds, leadSeconds, onBeforePlay, onProblem, resumeStore })`: all optional. `resumeStore` defaults to `localStorageResumeStore()`; tests pass `memoryResumeStore()`. Tests pass a fake `handler` and `openDecoder(path)`. `onProblem(problem)` gets files that can't be played and warnings about damaged ones; the page shows them as toasts ([notifications.md](notifications.md)).
 - State (`$state`): `status` (`idle | loading | playing | buffering | paused`), `tracks` (the whole playlist), `currentIndex`, `positionSeconds`, `interrupted`. Derived: `current`, `durationSeconds`, `isActive`.
 - `enqueue(paths, { play })`: adds to the playlist; starts playing the first new file if idle, unless `play` is `false`.
+- `loadDisc({ paths, discKey, autoplay })`: replaces the playlist with an MP3 disc's files and resumes it if it was the last disc played (see Resuming).
 - `playFrom(track)`, `playPause()`, `pause()`, `resume()`, `togglePause()`, `next()`, `previous()`, `seek(seconds)`, `stop()`, `clear()`, `destroy()`.
 - `release()`: like `stop()` but leaves the handler alone. Called when another player takes the handler.
 - `readWaveform(target)`: forwards to the handler, for the visualiser.
@@ -32,10 +34,19 @@ Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist
 - A file that can't be opened is skipped and reported through `onProblem` as an error. If nothing at all can be played the player goes `idle`. The decoder's `onDamagedAudio` (Rust skipped damaged packets) is reported once per file as a warning.
 - File lengths (`FileTrack.durationSeconds`) are known once a file is opened.
 
+## Resuming
+
+- Only for a playlist loaded with `loadDisc()`. Dropped files are not saved, and stopping them leaves a disc's point alone.
+- `discKey` is `filesDiscKey({ label, mountPath, paths })`: the disc's name and its playlist's paths relative to the disc, so the same disc mounted at another folder still matches.
+- The file's index and position are saved when a run starts, on `pause()`, `next()` and `seek()`, and about once a second while playing.
+- `loadDisc()` with the saved `discKey` plays from the saved file and position, paused there unless `autoplay`. Any other key clears the point and starts from the top.
+- There is one point for both players, belonging to the last disc played, so an audio CD in between counts as a different disc too.
+- Kept by `clear()` (the page clears the playlist on eject), closing the app, and the audio running out before the last file (files that can't be read, usually an eject). Cleared by `stop()`, `release()` and the last file playing out.
+
 ## Limits
 
 - No tags: the title is the file name, with no artist, album or cover. So Last.fm ignores files.
 - Titles and artists come from the file's tags when it has them, read after the files are added ([file-metadata.md](file-metadata.md)); otherwise the title is the file name.
 - Needs Tauri: files are opened by path, which only the Tauri drop event or a disc listing gives. It does nothing in a plain browser.
-- Playlist is not saved, and can't be reordered or have single files removed.
+- A dropped playlist is not saved (an MP3 disc's place is), and can't be reordered or have single files removed.
 - A seek back into audio that has already played goes through the decoder again.

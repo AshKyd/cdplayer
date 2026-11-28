@@ -5,6 +5,7 @@ import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { currentSpanIndex, type TrackSpan } from "./chunks";
 import { RESTART_THRESHOLD_SECONDS } from "./navigation";
+import { localStorageResumeStore, resumeFileFor, type ResumeStore } from "./resumePoint";
 import { SAMPLE_RATE, WebAudioHandler } from "./WebAudioHandler";
 
 /**
@@ -31,7 +32,12 @@ interface Options {
   onBeforePlay?: () => void;
   /** Called with a file that couldn't be played, or a warning about one. The page shows it as a toast. */
   onProblem?: (problem: Problem) => void;
+  /** Keeps an MP3 disc's place between runs; defaults to `localStorage`, shared with `CDPlayer`. Tests pass `memoryResumeStore()`. */
+  resumeStore?: ResumeStore;
 }
+
+/** Save the resume point at most this often while playing (and whenever the file changes). */
+const RESUME_SAVE_INTERVAL_SECONDS = 1;
 
 /** Fade length for play and pause, which avoids clicks. */
 const FADE_SECONDS = 0.1;
@@ -105,6 +111,11 @@ export class FilePlayer {
   #startedPlaying = false;
   /** True when `status` became `paused` because of an interruption, not because the user paused. */
   #pausedByInterruption = false;
+  #resumeStore: ResumeStore;
+  /** `filesDiscKey()` of the MP3 disc the playlist came from, or `null` for dropped files, which aren't resumed. */
+  #discKey: string | null = null;
+  /** File and position of the last save, so `#syncPosition()` doesn't write every frame. */
+  #lastSaved = { index: -1, positionSeconds: -Infinity };
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -114,7 +125,9 @@ export class FilePlayer {
     leadSeconds = TARGET_LEAD_SECONDS,
     onBeforePlay = () => {},
     onProblem = () => {},
+    resumeStore = localStorageResumeStore(),
   }: Options = {}) {
+    this.#resumeStore = resumeStore;
     this.#handler = handler;
     this.#onProblem = onProblem;
     this.#openDecoder = openDecoder;
@@ -177,10 +190,34 @@ export class FilePlayer {
     Object.assign(track, applyTags(track, tags));
   }
 
-  /** Empties the playlist and stops. */
+  /**
+   * Empties the playlist and stops. Keeps the resume point: this is how an ejected MP3 disc's files are
+   * dropped, and the same disc put back should carry on.
+   */
   clear(): void {
-    this.stop();
+    this.#stopKeepingResumePoint();
     this.tracks = [];
+    this.#discKey = null;
+  }
+
+  /**
+   * Replaces the playlist with an MP3 disc's files. If the last disc played was this one (same `discKey`),
+   * carries on from where it was: playing if `autoplay`, otherwise paused there, waiting for Play.
+   * Any other disc forgets the saved point and starts from the top (playing only if `autoplay`).
+   */
+  loadDisc({ paths, discKey, autoplay }: { paths: string[]; discKey: string; autoplay: boolean }): void {
+    this.clear();
+    this.enqueue(paths, { play: false });
+    this.#discKey = discKey;
+
+    const resume = resumeFileFor({ point: this.#resumeStore.load(), discKey, trackCount: this.tracks.length });
+    if (!resume) {
+      this.#resumeStore.clear();
+      if (autoplay) void this.#start(0, 0);
+      return;
+    }
+    void this.#start(resume.index, resume.positionSeconds);
+    if (!autoplay) void this.pause();
   }
 
   /** Plays the playlist from `track` on. */
@@ -218,6 +255,7 @@ export class FilePlayer {
 
     this.currentIndex = nextIndex;
     this.positionSeconds = nextSpan.offsetSeconds;
+    this.#saveResumePoint();
     return Promise.resolve();
   }
 
@@ -236,6 +274,7 @@ export class FilePlayer {
       const bufferedEnd = this.#spans[spanIndex + 1]?.startSeconds ?? this.#scheduledSeconds;
       if (timelineSeconds < bufferedEnd && this.#handler.skipTo(timelineSeconds)) {
         this.positionSeconds = seconds;
+        this.#saveResumePoint();
         return Promise.resolve();
       }
     }
@@ -264,16 +303,24 @@ export class FilePlayer {
     this.#prebuffering = true;
     this.#pendingSeekSeconds = seconds;
     this.positionSeconds = seconds;
+    this.#saveResumePoint();
     // A pause is kept; otherwise it is loading again until the prebuffer is full.
     if (this.status !== "paused") this.status = "loading";
     void this.#handler.suspend();
   }
 
-  /** Stops playback. The playlist stays. */
+  /** Stops playback. The playlist stays, and an MP3 disc will start from the top next time. */
   stop(): void {
-    if (!this.isActive) return;
+    if (!this.#stopKeepingResumePoint()) return;
+    this.#forgetResumePoint();
+  }
+
+  /** Stops playback but keeps the resume point. Returns whether anything was playing. */
+  #stopKeepingResumePoint(): boolean {
+    if (!this.isActive) return false;
     this.#teardownPlayback();
     this.status = "idle";
+    return true;
   }
 
   /**
@@ -284,13 +331,45 @@ export class FilePlayer {
     if (!this.isActive) return;
     this.#teardownPlayback({ stopHandler: false });
     this.status = "idle";
+    this.#forgetResumePoint();
   }
 
   /** Pauses from any active state, including `loading`: the first audio then waits, silent, until `resume()`. */
   async pause(): Promise<void> {
     if (this.status !== "loading" && this.status !== "playing" && this.status !== "buffering") return;
     this.status = "paused";
+    this.#saveResumePoint();
     await this.#handler.suspend();
+  }
+
+  /* ── Resume point ───────────────────────────────────────────────────────────────────────────── */
+
+  /**
+   * Saves the file and position, for an MP3 disc's playlist only. Saved on every user step and about once a
+   * second while playing; nothing is saved on close or eject, so those keep the last save.
+   */
+  #saveResumePoint(): void {
+    if (this.#discKey === null || this.currentIndex === null) return;
+    this.#lastSaved = { index: this.currentIndex, positionSeconds: this.positionSeconds };
+    this.#resumeStore.save({
+      kind: "files",
+      discKey: this.#discKey,
+      index: this.currentIndex,
+      positionSeconds: this.positionSeconds,
+    });
+  }
+
+  /** `#saveResumePoint()` when the file changed or a second has passed since the last save. */
+  #saveResumePointIfMoved(): void {
+    const { index, positionSeconds } = this.#lastSaved;
+    const hasMoved =
+      index !== this.currentIndex || Math.abs(this.positionSeconds - positionSeconds) >= RESUME_SAVE_INTERVAL_SECONDS;
+    if (hasMoved) this.#saveResumePoint();
+  }
+
+  /** Clears the saved point, but only if this playlist owns it: stopping dropped files leaves a disc's point alone. */
+  #forgetResumePoint(): void {
+    if (this.#discKey !== null) this.#resumeStore.clear();
   }
 
   async resume(): Promise<void> {
@@ -315,8 +394,13 @@ export class FilePlayer {
   /** The handler's callbacks point at this player while it runs, since the handler may be shared. */
   #claimHandler(): void {
     // Segments can run dry mid-playlist on a slow decode: that is buffering, and only the end once everything is decoded.
+    // Only the last file finishing counts as the end of the disc. Audio running out earlier means the rest
+    // failed to decode, usually because the disc was ejected, so the point is kept for when it comes back.
     this.#handler.onEnded = () => {
-      if (!this.#fetching) return this.stop();
+      if (!this.#fetching) {
+        const isLastFile = this.currentIndex === this.tracks.length - 1;
+        return isLastFile ? this.stop() : void this.#stopKeepingResumePoint();
+      }
       if (this.status === "playing") this.status = "buffering";
     };
     this.#handler.onInterruption = (interrupted) => this.#handleInterruption(interrupted);
@@ -391,6 +475,7 @@ export class FilePlayer {
     this.currentIndex = index;
     this.#fetchIndex = index;
     this.positionSeconds = timeSeconds;
+    this.#saveResumePoint();
     this.status = "loading";
     // Hold the audio silent until the prebuffer is full.
     this.#prebuffering = true;
@@ -424,7 +509,7 @@ export class FilePlayer {
 
     this.#fetching = false;
     // Nothing could be decoded at all (every file failed): there is nothing to wait for.
-    if (!this.#handler.hasQueuedAudio) return this.stop();
+    if (!this.#handler.hasQueuedAudio) return void this.#stopKeepingResumePoint();
     this.#openGateIfReady();
   }
 
@@ -540,5 +625,6 @@ export class FilePlayer {
     this.currentIndex = span.trackNumber;
     // A skip lands within a frame of a file start; don't show a position before the file's own start.
     this.positionSeconds = Math.max(span.offsetSeconds, timelineSeconds - span.startSeconds + span.offsetSeconds);
+    this.#saveResumePointIfMoved();
   }
 }

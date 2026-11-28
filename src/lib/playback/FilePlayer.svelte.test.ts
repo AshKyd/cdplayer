@@ -4,6 +4,7 @@ import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
 import { FilePlayer } from "./FilePlayer.svelte";
+import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
 const PIECE_SECONDS = 2;
@@ -35,6 +36,7 @@ const setup = ({
   onBeforePlay = () => {},
   piecesPerFile = PIECES_PER_FILE,
   tagsByName = {} as Record<string, FileTag[]>,
+  resumeStore = memoryResumeStore(),
 } = {}) => {
   const problems: Problem[] = [];
   const context = new FakeAudioContext();
@@ -46,6 +48,7 @@ const setup = ({
     prebufferSeconds: 0,
     onBeforePlay,
     onProblem: (problem) => problems.push(problem),
+    resumeStore,
     readTags: async (path) => tagsByName[path.split("/").at(-1) ?? path] ?? [],
     openDecoder: async (path) => {
       const name = path.split("/").at(-1) ?? path;
@@ -60,7 +63,7 @@ const setup = ({
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { context, handler, player, decoders, opened, problems, flush };
+  return { context, handler, player, decoders, opened, problems, flush, resumeStore };
 };
 
 describe("FilePlayer", () => {
@@ -72,6 +75,128 @@ describe("FilePlayer", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  describe("loadDisc and resuming", () => {
+    const discPaths = [file("a.mp3"), file("b.mp3"), file("c.mp3")];
+    const savedOnB = { kind: "files", discKey: "disc", index: 1, positionSeconds: 3 } as const;
+
+    it("lists a new disc's files and waits, or plays from the top with autoplay", async () => {
+      const waiting = setup();
+      waiting.player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await waiting.flush();
+      expect(waiting.player.status).toBe("idle");
+      expect(waiting.player.tracks).toHaveLength(3);
+      expect(waiting.opened).toEqual([]);
+
+      const autoplaying = setup();
+      autoplaying.player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await autoplaying.flush();
+      expect(autoplaying.player.status).toBe("playing");
+      expect(autoplaying.player.currentIndex).toBe(0);
+      autoplaying.player.destroy();
+    });
+
+    it("carries on, paused, from the saved file and position on the same disc", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save(savedOnB);
+      const { player, opened, decoders, flush } = setup({ resumeStore });
+
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await flush();
+
+      expect(player.status).toBe("paused");
+      expect(player.currentIndex).toBe(1);
+      expect(player.positionSeconds).toBe(3);
+      expect(opened).toEqual(["b.mp3"]);
+      expect(decoders[0].seekedTo).toBe(3);
+      player.destroy();
+    });
+
+    it("plays straight away from the saved point with autoplay", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save(savedOnB);
+      const { player, flush } = setup({ resumeStore });
+
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await flush();
+
+      expect(player.status).toBe("playing");
+      expect(player.currentIndex).toBe(1);
+      player.destroy();
+    });
+
+    it("starts a different disc from the top and forgets the old point", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save(savedOnB);
+      const { player, flush } = setup({ resumeStore });
+
+      player.loadDisc({ paths: discPaths, discKey: "another disc", autoplay: false });
+      await flush();
+
+      expect(player.status).toBe("idle");
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("saves on pause, and keeps the point when the disc's files are cleared on eject", async () => {
+      const { player, flush, resumeStore } = setup();
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await player.playFrom(player.tracks[2]);
+      await flush();
+
+      await player.pause();
+      player.clear();
+
+      expect(resumeStore.load()).toEqual({ kind: "files", discKey: "disc", index: 2, positionSeconds: 0 });
+    });
+
+    it("forgets the point when the user stops", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save(savedOnB);
+      const { player, flush } = setup({ resumeStore });
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await flush();
+
+      player.stop();
+
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("forgets the point when the last file plays out", async () => {
+      const { player, context, flush, resumeStore } = setup();
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: false });
+      await player.playFrom(player.tracks[2]);
+      await flush();
+
+      context.sources.forEach((source) => source.finish());
+
+      expect(player.status).toBe("idle");
+      expect(resumeStore.load()).toBeNull();
+    });
+
+    it("keeps the point when the audio runs out because the later files can't be read", async () => {
+      const { player, context, flush, resumeStore } = setup({ brokenNames: ["b.mp3", "c.mp3"] });
+      player.loadDisc({ paths: discPaths, discKey: "disc", autoplay: true });
+      await flush();
+
+      context.sources.forEach((source) => source.finish());
+
+      expect(player.status).toBe("idle");
+      expect(resumeStore.load()).toMatchObject({ kind: "files", index: 0 });
+    });
+
+    it("saves nothing for dropped files, and leaves a disc's point alone", async () => {
+      const resumeStore = memoryResumeStore();
+      resumeStore.save(savedOnB);
+      const { player, flush } = setup({ resumeStore });
+
+      player.enqueue([file("dropped.mp3")]);
+      await flush();
+      await player.pause();
+      player.stop();
+
+      expect(resumeStore.load()).toEqual(savedOnB);
+    });
   });
 
   describe("enqueue", () => {

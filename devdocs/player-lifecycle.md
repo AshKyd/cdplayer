@@ -39,6 +39,7 @@ noDisc ──discInserted──▶ loadingMetadata ──metadataSettled──�
 - A failed chunk read stops playback (`stop`) and checks the drive straight away, which sends `discRemoved` if the disc is gone.
 - `underrun`, `chunkArrived` and the end of the queue come from the audio (`WebAudioHandler`'s `onEnded`) and the fetch loop.
 - The system interrupting the audio sets `interrupted` and sends `pause`; its recovery sends `resume`.
+- After `metadataSettled`, a saved resume point for the same disc sends `play` (and `pause` unless autoplay is on). See Resuming in [cd-player.md](cd-player.md).
 - Everything else is a user action: `playQueue()`, `playFrom()`, `playPause()`, `previous()`, `next()`, `seek()`, `pause()`, `resume()` and `stop()`.
 
 ## What stays outside the status

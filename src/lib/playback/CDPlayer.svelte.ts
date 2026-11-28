@@ -1,5 +1,6 @@
 import { cdTrackBaseUrl } from "$lib/disc/cdTrackUrl";
 import { DiscWatcher } from "$lib/disc/DiscWatcher.svelte";
+import { tocFingerprint } from "$lib/disc/tocFingerprint";
 import { SECTORS_PER_SECOND, type Toc, type Track } from "$lib/disc/types";
 import { lookupDiscMetadata } from "$lib/metadata/musicBrainz";
 import { revokeCoverUrl, type DiscMetadata } from "$lib/metadata/types";
@@ -14,6 +15,7 @@ import {
 } from "./chunks";
 import { previousStep, tracksFrom } from "./navigation";
 import { isPlaybackActive, transition, type PlayerEvent, type PlayerStatus } from "./playerMachine";
+import { localStorageResumeStore, resumeQueueFor, type ResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
 export type { PlayerStatus } from "./playerMachine";
@@ -41,7 +43,12 @@ interface Options {
   onBeforePlay?: () => void;
   /** Called when a disc is found, replaced or removed (`null`), so the page can show the disc instead of files. */
   onDiscChange?: (toc: Toc | null) => void;
+  /** Keeps the queue and position between runs; defaults to `localStorage`, shared with `FilePlayer`. Tests pass `memoryResumeStore()`. */
+  resumeStore?: ResumeStore;
 }
+
+/** Save the resume point at most this often while playing (and whenever the track changes). */
+const RESUME_SAVE_INTERVAL_SECONDS = 1;
 
 /** Fade length for play and pause, which avoids clicks. */
 const FADE_SECONDS = 0.1;
@@ -149,6 +156,11 @@ export class CDPlayer {
   #prebufferSeconds: number;
   #onBeforePlay: () => void;
   #onDiscChange: (toc: Toc | null) => void;
+  #resumeStore: ResumeStore;
+  /** `tocFingerprint()` of the disc in the drive, stored with the resume point. */
+  #discFingerprint = tocFingerprint(null);
+  /** Track and position of the last save, so `#syncPosition()` doesn't write every frame. */
+  #lastSaved = { trackNumber: -1, positionSeconds: -Infinity };
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -162,7 +174,9 @@ export class CDPlayer {
     discCheckIntervalMs,
     onBeforePlay = () => {},
     onDiscChange = () => {},
+    resumeStore = localStorageResumeStore(),
   }: Options = {}) {
+    this.#resumeStore = resumeStore;
     this.#handler = handler;
     this.#onBeforePlay = onBeforePlay;
     this.#onDiscChange = onDiscChange;
@@ -191,6 +205,7 @@ export class CDPlayer {
    */
   #claimHandler(): void {
     // Segments can run dry mid-queue on a slow read: that is buffering, and only the end once everything is fetched.
+    // The end of the queue forgets the resume point, so a finished disc starts from the top next time.
     this.#handler.onEnded = () => {
       if (!this.#fetching) return this.stop();
       this.#dispatch({ type: "underrun" });
@@ -203,7 +218,9 @@ export class CDPlayer {
    * `ready`, but leaves the handler alone, since it now belongs to the other player.
    */
   release(): void {
-    if (this.#dispatch({ type: "stop" })) this.#teardownPlayback({ stopHandler: false });
+    if (!this.#dispatch({ type: "stop" })) return;
+    this.#teardownPlayback({ stopHandler: false });
+    this.#resumeStore.clear();
   }
 
   /** Starts watching the drive for a disc. */
@@ -323,6 +340,7 @@ export class CDPlayer {
     this.#fetchIndex--;
     this.trackNumber = nextSpan.trackNumber;
     this.positionSeconds = nextSpan.offsetSeconds;
+    this.#saveResumePoint();
     return Promise.resolve();
   }
 
@@ -342,6 +360,7 @@ export class CDPlayer {
       const bufferedEnd = this.#spans[1]?.startSeconds ?? this.#scheduledSeconds;
       if (timelineSeconds < bufferedEnd && this.#handler.skipTo(timelineSeconds)) {
         this.positionSeconds = targetSeconds;
+        this.#saveResumePoint();
         return Promise.resolve();
       }
     }
@@ -352,14 +371,23 @@ export class CDPlayer {
     return restarted;
   }
 
-  /** Stops playback and clears the queue. The disc stays, ready to play. */
+  /** Stops playback and clears the queue. The disc stays, ready to play, and will start from the top next time. */
   stop(): void {
-    if (this.#dispatch({ type: "stop" })) this.#teardownPlayback();
+    if (!this.#stopKeepingResumePoint()) return;
+    this.#resumeStore.clear();
+  }
+
+  /** Stops playback but keeps the resume point, for a failed read (usually an eject). Returns whether it stopped. */
+  #stopKeepingResumePoint(): boolean {
+    if (!this.#dispatch({ type: "stop" })) return false;
+    this.#teardownPlayback();
+    return true;
   }
 
   /** Pauses from any active state, including `loading`: the first chunk then waits, silent, until `resume()`. */
   async pause(): Promise<void> {
     if (!this.#dispatch({ type: "pause" })) return;
+    this.#saveResumePoint();
     await this.#handler.suspend();
   }
 
@@ -427,11 +455,17 @@ export class CDPlayer {
     this.unreadableSectors = 0;
     this.#onDiscChange(toc);
 
+    // An empty drive keeps the resume point, so the same disc put back in carries on.
     if (!toc) {
       this.tracks = [];
       this.#dispatch({ type: "discRemoved" });
       return;
     }
+    // A different disc (another CD, or the MP3 disc played last) forgets it: this disc starts from the top,
+    // and so does the old one if it comes back.
+    this.#discFingerprint = tocFingerprint(toc);
+    const saved = this.#resumeStore.load();
+    if (saved?.kind !== "cd" || saved.discKey !== this.#discFingerprint) this.#resumeStore.clear();
     this.tracks = toc.tracks;
     this.#dispatch({ type: "discInserted" });
     void this.#lookUpMetadata(toc, token);
@@ -444,7 +478,7 @@ export class CDPlayer {
   async #lookUpMetadata(toc: Toc, token: number): Promise<void> {
     if (!this.#isMetadataLookupEnabled()) {
       this.#dispatch({ type: "metadataSettled" });
-      this.#autoplayIfEnabled();
+      this.#resumeOrAutoplay();
       return;
     }
     const result = await this.#loadMetadata(toc).then(
@@ -460,13 +494,57 @@ export class CDPlayer {
     this.metadata = result.metadata;
     this.metadataError = result.error;
     this.#dispatch({ type: "metadataSettled" });
-    this.#autoplayIfEnabled();
+    this.#resumeOrAutoplay();
   }
 
   /** Plays the disc from the first track once it is ready (after the metadata lookup, so titles are in place). */
   #autoplayIfEnabled(): void {
     if (this.status !== "ready" || !this.#isAutoplayEnabled()) return;
     void this.playPause();
+  }
+
+  /* ── Resume point ───────────────────────────────────────────────────────────────────────────── */
+
+  /**
+   * Saves the queue and position, so reopening the app or putting the same disc back in carries on from
+   * here. Saved on every user step and about once a second while playing; nothing is saved on close or
+   * eject, so those keep the last save (at most a second behind).
+   */
+  #saveResumePoint(): void {
+    if (this.trackNumber === null || this.queue.length === 0) return;
+    this.#lastSaved = { trackNumber: this.trackNumber, positionSeconds: this.positionSeconds };
+    this.#resumeStore.save({
+      kind: "cd",
+      discKey: this.#discFingerprint,
+      queueTrackNumbers: this.queue.map(({ number }) => number),
+      positionSeconds: this.positionSeconds,
+    });
+  }
+
+  /** `#saveResumePoint()` when the track changed or a second has passed since the last save. */
+  #saveResumePointIfMoved(): void {
+    const { trackNumber, positionSeconds } = this.#lastSaved;
+    const hasMoved =
+      trackNumber !== this.trackNumber || Math.abs(this.positionSeconds - positionSeconds) >= RESUME_SAVE_INTERVAL_SECONDS;
+    if (hasMoved) this.#saveResumePoint();
+  }
+
+  /**
+   * Once a disc is ready: carries on from the saved point if it was saved for this disc, otherwise
+   * autoplays if that is on. A resumed disc only plays straight away when autoplay is on; otherwise it
+   * waits, paused at the saved point, for Play. The first chunk is still read, so Play starts quickly.
+   */
+  #resumeOrAutoplay(): void {
+    if (this.status !== "ready") return;
+    const resume = resumeQueueFor({
+      point: this.#resumeStore.load(),
+      discKey: this.#discFingerprint,
+      tracks: this.tracks,
+    });
+    if (!resume) return this.#autoplayIfEnabled();
+
+    void this.playQueue(resume.queue, resume.positionSeconds);
+    if (!this.#isAutoplayEnabled()) void this.pause();
   }
 
   /** Stops the audio and forgets the queue, without changing `status` (the caller does that). */
@@ -548,6 +626,7 @@ export class CDPlayer {
     this.queue = tracks;
     this.trackNumber = first.number;
     this.positionSeconds = startSector / SECTORS_PER_SECOND;
+    this.#saveResumePoint();
     this.#dispatch({ type: "play" });
     // Hold the audio silent until the prebuffer is full.
     this.#prebuffering = true;
@@ -565,7 +644,7 @@ export class CDPlayer {
     return this.#fetchQueue(isCancelled, firstStartSector).catch((reason) => {
       if (isCancelled()) return;
       this.error = String(reason);
-      this.stop();
+      this.#stopKeepingResumePoint();
       // A failed read usually means the disc was ejected: look at the drive straight away.
       void this.checkDisc();
     });
@@ -657,5 +736,6 @@ export class CDPlayer {
     this.trackNumber = span.trackNumber;
     // A skip lands within a frame of a track start; don't show a position before the track's own start.
     this.positionSeconds = Math.max(span.offsetSeconds, timelineSeconds - span.startSeconds + span.offsetSeconds);
+    this.#saveResumePointIfMoved();
   }
 }

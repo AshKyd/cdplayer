@@ -10,6 +10,7 @@
   import { toFileTrackRows, toTrackRows } from "$lib/components/TrackTable/trackRows";
   import Visualiser from "$lib/components/Visualiser/Visualiser.svelte";
   import { CDPlayer } from "$lib/playback/CDPlayer.svelte";
+  import { filesDiscKey } from "$lib/playback/resumePoint";
   import { FilePlayer } from "$lib/playback/FilePlayer.svelte";
   import { isDiscReady, isPlaybackActive } from "$lib/playback/playerMachine";
   import { WebAudioHandler } from "$lib/playback/WebAudioHandler";
@@ -57,10 +58,14 @@
   /** Plays data and MP3 CDs. An audio CD in the drive wins, and a disc of files never interrupts anything playing. */
   const volumeLoader = new VolumeFilesLoader({
     canLoad: () => player.status === "noDisc" && !player.readingDisc && !filePlayer.isActive,
-    onFiles: (paths) => {
-      filePlayer.clear();
+    // The same disc carries on where it was left, told apart by its name and the files on it.
+    onFiles: (paths, { label, mount_path }) => {
       mode = "files";
-      filePlayer.enqueue(paths, { play: settings.autoplayEnabled });
+      filePlayer.loadDisc({
+        paths,
+        discKey: filesDiscKey({ label, mountPath: mount_path, paths }),
+        autoplay: settings.autoplayEnabled,
+      });
     },
     // The files can't be read any more, so the player goes back to the (empty) drive rather than failing on each one.
     onRemoved: ({ mount_path }) => {
