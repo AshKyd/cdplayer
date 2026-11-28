@@ -1,6 +1,6 @@
 # About
 
-The "About" section of the settings window: app icon, name, version, build date, and one paragraph crediting the direct dependencies. No Rust.
+The "About" section of the settings window: app icon, name, version, build date, the update check (`UpdateSettings`, see [updates.md](updates.md)), and one paragraph crediting the direct dependencies. No Rust.
 
 ## Files
 

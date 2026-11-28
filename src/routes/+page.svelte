@@ -14,12 +14,15 @@
   import { FilePlayer } from "$lib/playback/FilePlayer.svelte";
   import { isDiscReady, isPlaybackActive } from "$lib/playback/playerMachine";
   import { WebAudioHandler } from "$lib/playback/WebAudioHandler";
-  import { notifications } from "$lib/notifications/notifications.svelte";
+  import { notifications, updateNotifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
   import { settings } from "$lib/settings/settings.svelte";
   import { isInside, normalisePath } from "$lib/volumes/paths";
   import { VolumeFilesLoader } from "$lib/volumes/VolumeFilesLoader.svelte";
   import CoverTheme from "$lib/components/CoverTheme/CoverTheme.svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { APP_VERSION } from "$lib/about/buildInfo";
+  import { notifyUpdateOnLaunch } from "$lib/updates/notifyUpdateOnLaunch";
   import CoverViewer from "$lib/components/CoverViewer/CoverViewer.svelte";
   import { riseFade } from "$lib/transitions/riseFade";
   import { withViewTransition } from "$lib/transitions/withViewTransition";
@@ -112,6 +115,16 @@
   const setCoverOpen = (open: boolean) => withViewTransition(() => (isCoverOpen = open));
 
   // A disc change or eject closes the viewer, so the next disc doesn't open already full size.
+    // Only the main window checks on launch; the settings window checks when About is opened.
+    void notifyUpdateOnLaunch({
+      enabled: settings.checkForUpdatesOnLaunch,
+      currentVersion: APP_VERSION,
+      dismissedVersion: settings.dismissedUpdateVersion,
+      rememberDismissedVersion: (version) => (settings.dismissedUpdateVersion = version),
+      notify: (notice) => updateNotifications.notify(notice),
+      openReleasePage: openUrl,
+    });
+
   $effect(() => {
     if (filesMode || !player.metadata?.coverUrl) isCoverOpen = false;
   });
@@ -215,6 +228,12 @@
 />
 <!-- Dropped files have no artist, which Last.fm needs, so only the disc is scrobbled. -->
 <LastFmScrobbler {player} />
+<NotificationArea
+  items={updateNotifications.items}
+  onDismiss={(id) => updateNotifications.dismiss(id)}
+  position="top-right"
+  label="Updates"
+/>
 <CoverTheme coverUrl={filesMode ? undefined : player.metadata?.coverUrl} reading={!filesMode && isReadingDisc} />
 <FileDrop onfiles={(paths) => filePlayer.enqueue(paths)} />
 <NotificationArea

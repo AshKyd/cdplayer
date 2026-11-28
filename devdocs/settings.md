@@ -31,6 +31,8 @@ User settings, kept in a store that every window shares, saved to `localStorage`
   - `visualiserId` (default `Geiss - Cauldron - painterly 2 (saturation remix)`): a butterchurn preset name, or `random`. Non-strings fall back to the default; a name missing from the pack draws nothing. Changing it re-creates the canvas.
   - `lastFmUsername`, `lastFmPasswordHash` (default empty): the Last.fm login, set in the "Last.fm" section. Only the MD5 of the password is stored. Read each time `LastFmScrobbler` sends, so it applies at once. See [last-fm.md](last-fm.md).
   - `coverColours` (default `null`): the `{ primary, secondary }` colours of the current cover, written by `CoverTheme` and applied by `CoverAccent` in every window. It is kept between runs so the app opens already tinted. `CoverTheme` replaces it once the disc has been read, and sets `null` if the disc has no usable cover. See [cover-theme.md](cover-theme.md).
+  - `checkForUpdatesOnLaunch` (default on): the main window asks GitHub for a newer release when it starts. Set in "About". See [updates.md](updates.md).
+  - `dismissedUpdateVersion` (default empty): the release whose "Update available" toast was closed. The launch check doesn't show that version again. No control.
 
 ## Limits
 

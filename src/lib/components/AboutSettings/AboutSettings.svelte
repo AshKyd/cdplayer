@@ -1,6 +1,7 @@
 <script lang="ts">
   import { attributionParagraph } from "$lib/about/attributions";
   import { APP_NAME, APP_VERSION, BUILD_DATE } from "$lib/about/buildInfo";
+  import UpdateSettings from "$lib/components/UpdateSettings/UpdateSettings.svelte";
 </script>
 
 <div class="about">
@@ -11,6 +12,8 @@
       <p class="muted">Version {APP_VERSION} · built {BUILD_DATE}</p>
     </div>
   </header>
+
+  <UpdateSettings />
 
   <section>
     <h3>Attributions</h3>

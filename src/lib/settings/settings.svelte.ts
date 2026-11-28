@@ -18,6 +18,10 @@ export interface SettingsValues {
   readonly lastFmPasswordHash: string;
   /** Colours taken from the current cover, applied to the theme in every window. `null` when there is none. Reset when the app loads. */
   readonly coverColours: CoverColours | null;
+  /** Ask GitHub for a newer release each time the app starts. When off, it only asks when About is opened. */
+  readonly checkForUpdatesOnLaunch: boolean;
+  /** The release version whose "Update available" toast the user closed, so launch checks don't show it again. Empty means none. */
+  readonly dismissedUpdateVersion: string;
 }
 
 export const DEFAULT_SETTINGS: SettingsValues = {
@@ -28,6 +32,8 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   lastFmUsername: "",
   lastFmPasswordHash: "",
   coverColours: null,
+  checkForUpdatesOnLaunch: true,
+  dismissedUpdateVersion: "",
 };
 
 const STORAGE_KEY = "cdplayer.settings";
@@ -78,6 +84,14 @@ const pickKnownValues = (incoming: Partial<SettingsValues>): SettingsValues => (
   lastFmPasswordHash:
     typeof incoming.lastFmPasswordHash === "string" ? incoming.lastFmPasswordHash : DEFAULT_SETTINGS.lastFmPasswordHash,
   coverColours: isCoverColours(incoming.coverColours) ? incoming.coverColours : DEFAULT_SETTINGS.coverColours,
+  checkForUpdatesOnLaunch:
+    typeof incoming.checkForUpdatesOnLaunch === "boolean"
+      ? incoming.checkForUpdatesOnLaunch
+      : DEFAULT_SETTINGS.checkForUpdatesOnLaunch,
+  dismissedUpdateVersion:
+    typeof incoming.dismissedUpdateVersion === "string"
+      ? incoming.dismissedUpdateVersion
+      : DEFAULT_SETTINGS.dismissedUpdateVersion,
 });
 
 /**
@@ -166,6 +180,22 @@ export class AppSettings implements SettingsValues {
 
   set coverColours(colours: CoverColours | null) {
     this.#change({ coverColours: colours });
+  }
+
+  get checkForUpdatesOnLaunch(): boolean {
+    return this.#current.checkForUpdatesOnLaunch;
+  }
+
+  set checkForUpdatesOnLaunch(enabled: boolean) {
+    this.#change({ checkForUpdatesOnLaunch: enabled });
+  }
+
+  get dismissedUpdateVersion(): string {
+    return this.#current.dismissedUpdateVersion;
+  }
+
+  set dismissedUpdateVersion(version: string) {
+    this.#change({ dismissedUpdateVersion: version });
   }
 
   /** A plain copy of every setting. */

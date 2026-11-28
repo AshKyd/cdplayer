@@ -15,4 +15,22 @@ describe("notifications", () => {
     notifications.dismiss(second.id);
     expect(notifications.items).toEqual([]);
   });
+
+  it("runs a toast's onDismiss once when it is removed", () => {
+    let dismissals = 0;
+    notifications.notify({
+      variant: "info",
+      title: "Update available",
+      message: "0.2.0",
+      onDismiss: () => (dismissals += 1),
+    });
+
+    const [toast] = notifications.items;
+    expect(toast).toMatchObject({ timeout: 10000, dismissible: true });
+
+    notifications.dismiss(toast.id);
+    notifications.dismiss(toast.id);
+    expect(dismissals).toBe(1);
+    expect(notifications.items).toEqual([]);
+  });
 });
