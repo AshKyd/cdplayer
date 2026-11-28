@@ -4,14 +4,14 @@ npm scripts that bump the version, build every platform, gather the bundles and 
 
 ## Files
 
-- `scripts/release/release.ts`: the steps `check`, `sync-version`, `collect` and `publish`.
-- `scripts/release/releaseUtils.ts`: pure helpers (version sync, asset names, checksums, release notes, preflight checks), tested in `releaseUtils.test.ts`.
+- `scripts/release/release.ts`: the steps `bump`, `check`, `sync-version`, `collect` and `publish`.
+- `scripts/release/releaseUtils.ts`: pure helpers (requested version, version sync, asset names, checksums, release notes, preflight checks), tested in `releaseUtils.test.ts`.
 - `scripts/shared/runCommand.ts`: `runCommand()`, shared with `notariseMac.ts`.
 - `.npmrc`: the release commit message for `npm version`.
 
 ## Scripts
 
-- `npm run release:bump -- <patch|minor|major>`: `npm version`. Its `preversion` script runs `release.ts check`, `npm test` and `cargo deny check licenses`. Its `version` script runs `release.ts sync-version` and stages `Cargo.toml` and `Cargo.lock`. npm then commits (`chore: release v<version>`) and tags `v<version>`.
+- `npm run release:bump -- <version>`: `release.ts bump`, which checks the version with `parseRequestedVersion()` and runs `npm version <version>`. The version must be exact (`1.2.3` or `1.2.3-beta.1`, a leading `v` is dropped) and newer than the current one; `patch`, `minor` and `major` are refused. `npm version`'s `preversion` script runs `release.ts check`, `npm test` and `cargo deny check licenses`. Its `version` script runs `release.ts sync-version` and stages `Cargo.toml` and `Cargo.lock`. npm then commits (`chore: release v<version>`) and tags `v<version>`.
 - `npm run release:build`: `build:mac`, `notarise:mac` (upload only), then the three Docker builds.
 - `npm run release:collect`: `notarise:mac:staple`, then `release.ts collect`.
 - `npm run release:publish`: `release.ts publish`.

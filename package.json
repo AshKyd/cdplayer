@@ -121,7 +121,7 @@
     "build:platforms": "npm run build:mac && npm run docker:linux-arm64 && npm run docker:linux-x64 && npm run docker:windows",
     "preversion": "node scripts/release/release.ts check && npm test && cargo deny --manifest-path src-tauri/Cargo.toml check licenses",
     "version": "node scripts/release/release.ts sync-version && git add src-tauri/Cargo.toml src-tauri/Cargo.lock",
-    "release:bump": "npm version",
+    "release:bump": "node scripts/release/release.ts bump",
     "release:build": "npm run build:mac && npm run notarise:mac && npm run docker:linux-arm64 && npm run docker:linux-x64 && npm run docker:windows",
     "release:collect": "npm run notarise:mac:staple && node scripts/release/release.ts collect",
     "release:publish": "node scripts/release/release.ts publish"

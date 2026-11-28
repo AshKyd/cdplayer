@@ -6,9 +6,9 @@ Details: `devdocs/release.md`.
 
 ## Steps
 
-1. Bump the version. Use `patch`, `minor` or `major`:
+1. Set the version. Type it in full; it must be newer than the current one (`patch`, `minor` and `major` are not accepted):
    ```bash
-   npm run release:bump -- minor
+   npm run release:bump -- 0.2.0
    ```
    This checks the tree is clean and on `main`, runs the tests and the licence check, sets the version in `package.json`, `Cargo.toml` and `Cargo.lock`, and makes a `chore: release v<version>` commit and a `v<version>` tag. Nothing is pushed.
 2. Build every platform and send the `.dmg` to Apple:

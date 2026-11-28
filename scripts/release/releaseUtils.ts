@@ -109,6 +109,43 @@ export const buildReleaseNotes = ({ subjects, previousTag }: { subjects: string[
   return `${sections.map(({ heading, lines }) => `## ${heading}\n\n${lines.join("\n")}\n`).join("\n")}`;
 };
 
+// ── Requested version ────────────────────────────────────────────────────────
+
+/** `1.2.3`, or a prerelease such as `1.2.3-beta.1`. Captures the three numbers and the prerelease part. */
+const exactVersion = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+/**
+ * Orders two exact versions: negative when `first` is older. Equal numbers put a prerelease before its release
+ * (`1.2.0-beta.1` < `1.2.0`); two prereleases are compared with numeric collation, so `beta.2` < `beta.10`.
+ */
+export const compareVersions = (first: string, second: string) => {
+  const [, ...firstParts] = first.match(exactVersion) ?? [];
+  const [, ...secondParts] = second.match(exactVersion) ?? [];
+  const numberOrder = [0, 1, 2]
+    .map((index) => Number(firstParts[index]) - Number(secondParts[index]))
+    .find((difference) => difference !== 0);
+  if (numberOrder) return numberOrder;
+
+  const [firstPrerelease, secondPrerelease] = [firstParts[3], secondParts[3]];
+  if (firstPrerelease === secondPrerelease) return 0;
+  if (!firstPrerelease) return 1;
+  if (!secondPrerelease) return -1;
+  return firstPrerelease.localeCompare(secondPrerelease, "en", { numeric: true });
+};
+
+/**
+ * The version to release, typed by hand: `npm run release:bump -- 1.2.0`. A leading `v` is dropped, since the tag
+ * has one. Keywords such as `patch` are refused, so the version is always chosen on purpose, and it must be newer
+ * than the current one, so a tag is never reused or a release made older.
+ */
+export const parseRequestedVersion = ({ requested = "", current }: { requested?: string; current: string }) => {
+  const version = requested.trim().replace(/^v/, "");
+  if (!version) throw new Error(`Give the version to release, for example \`npm run release:bump -- 1.2.3\`. The current version is ${current}.`);
+  if (!exactVersion.test(version)) throw new Error(`"${requested}" is not a version. Use the form 1.2.3 (or 1.2.3-beta.1).`);
+  if (compareVersions(version, current) <= 0) throw new Error(`${version} is not newer than the current version, ${current}.`);
+  return version;
+};
+
 // ── Preflight ────────────────────────────────────────────────────────────────
 
 /** Problems that must be fixed before bumping the version. Empty when it's safe to go. */

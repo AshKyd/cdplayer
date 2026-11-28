@@ -1,6 +1,8 @@
 /**
  * Release steps, run through npm (see RELEASING.md):
  *
+ * - `bump <version>`: checks the version typed by hand (exact, newer than the current one), then runs
+ *   `npm version <version>`, which runs `check`, the tests, `sync-version`, and makes the release commit and tag.
  * - `check`: stops a release from a dirty tree or the wrong branch, and checks `gh` is logged in.
  * - `sync-version`: copies the `package.json` version into `Cargo.toml` and `Cargo.lock`. Run by npm's
  *   `version` lifecycle script, between bumping `package.json` and making the release commit.
@@ -21,6 +23,7 @@ import {
   findMissingPlatforms,
   findPreflightProblems,
   formatChecksums,
+  parseRequestedVersion,
   releasePaths,
   setCargoLockVersion,
   setCargoTomlVersion,
@@ -45,7 +48,7 @@ const git = async (args: string[]) => (await runCommand("git", args)).trim();
  */
 const assertHeadIsTag = async (tag: string) => {
   const tagCommit = await git(["rev-parse", `${tag}^{commit}`]).catch(() => {
-    throw new Error(`No tag ${tag}. Run \`npm run release:bump -- <patch|minor|major>\` first.`);
+    throw new Error(`No tag ${tag}. Run \`npm run release:bump -- <version>\` first.`);
   });
   const headCommit = await git(["rev-parse", "HEAD"]);
   if (tagCommit !== headCommit) throw new Error(`HEAD is not ${tag}. Check out ${tag} (or move the tag) and rebuild.`);
@@ -54,6 +57,12 @@ const assertHeadIsTag = async (tag: string) => {
 const sha256OfFile = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
 
 // ── Steps ────────────────────────────────────────────────────────────────────
+
+const bump = async ([requested]: string[]) => {
+  const version = parseRequestedVersion({ requested, current: await readPackageVersion() });
+  // npm's `preversion` and `version` scripts (package.json) do the checks, the Cargo sync, the commit and the tag.
+  await runCommand("npm", ["version", version], { showOutput: true });
+};
 
 const check = async () => {
   const [gitStatus, branch] = await Promise.all([git(["status", "--porcelain"]), git(["branch", "--show-current"])]);
@@ -148,12 +157,12 @@ const publish = async () => {
 
 // ── Entry point ──────────────────────────────────────────────────────────────
 
-const stepsByName = { check, "sync-version": syncVersion, collect, publish };
+const stepsByName = { bump, check, "sync-version": syncVersion, collect, publish };
 const [stepName, ...flags] = process.argv.slice(2);
 const step = stepsByName[stepName as keyof typeof stepsByName];
 
 if (!step) {
-  console.error(`Usage: node scripts/release/release.ts <${Object.keys(stepsByName).join("|")}> [--partial]`);
+  console.error(`Usage: node scripts/release/release.ts <${Object.keys(stepsByName).join("|")}> [<version> | --partial]`);
   process.exit(1);
 }
 

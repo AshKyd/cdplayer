@@ -2,13 +2,52 @@ import { describe, expect, it } from "vitest";
 import {
   assetNameFor,
   buildReleaseNotes,
+  compareVersions,
   findMissingPlatforms,
   findPreflightProblems,
   formatChecksums,
+  parseRequestedVersion,
   releasePaths,
   setCargoLockVersion,
   setCargoTomlVersion,
 } from "./releaseUtils.ts";
+
+describe("compareVersions", () => {
+  it("orders by major, minor, then patch, as numbers", () => {
+    expect(compareVersions("0.10.0", "0.9.0")).toBeGreaterThan(0);
+    expect(compareVersions("1.0.0", "0.99.99")).toBeGreaterThan(0);
+    expect(compareVersions("0.1.1", "0.1.2")).toBeLessThan(0);
+    expect(compareVersions("0.2.0", "0.2.0")).toBe(0);
+  });
+
+  it("puts a prerelease before its release, and orders prereleases numerically", () => {
+    expect(compareVersions("1.0.0-beta.1", "1.0.0")).toBeLessThan(0);
+    expect(compareVersions("1.0.0", "1.0.0-beta.1")).toBeGreaterThan(0);
+    expect(compareVersions("1.0.0-beta.2", "1.0.0-beta.10")).toBeLessThan(0);
+  });
+});
+
+describe("parseRequestedVersion", () => {
+  it("accepts a newer exact version, with or without a leading v", () => {
+    expect(parseRequestedVersion({ requested: "0.2.0", current: "0.1.0" })).toBe("0.2.0");
+    expect(parseRequestedVersion({ requested: "v1.0.0-beta.1", current: "0.9.3" })).toBe("1.0.0-beta.1");
+  });
+
+  it("asks for a version when none is given, naming the current one", () => {
+    expect(() => parseRequestedVersion({ current: "0.1.0" })).toThrow("current version is 0.1.0");
+  });
+
+  it("refuses keywords and malformed versions", () => {
+    ["patch", "minor", "1.2", "1.2.3.4", "01.2.x"].forEach((requested) =>
+      expect(() => parseRequestedVersion({ requested, current: "0.1.0" })).toThrow("is not a version"),
+    );
+  });
+
+  it("refuses the current version or an older one", () => {
+    expect(() => parseRequestedVersion({ requested: "0.1.0", current: "0.1.0" })).toThrow("not newer");
+    expect(() => parseRequestedVersion({ requested: "0.1.0-beta.1", current: "0.1.0" })).toThrow("not newer");
+  });
+});
 
 describe("setCargoTomlVersion", () => {
   it("changes the package version and leaves dependency versions alone", () => {
