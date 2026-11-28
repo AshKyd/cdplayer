@@ -2,17 +2,21 @@
 
 `npm run build:platforms` builds every platform and architecture from macOS. Linux and Windows build in containers; macOS builds on the host.
 
-Step-by-step instructions are in `BUILDING.md`.
+Step-by-step instructions are in `DEVELOPING.md`.
 
 ## Files
 
 - `docker/build/Dockerfile`: Node 25 + Rust + Tauri's Linux deps + NSIS, LLVM and `cargo-xwin`. Runs as the `node` user.
 - `docker/build/build.sh`: runs `npm ci` (only if the lockfile changed), the Tauri build, then copies the bundles to `/out`.
 - `docker-compose.build.yml`: services `build-linux-arm64`, `build-linux-x64` and `build-windows`.
+- `scripts/notariseMac/notariseMac.ts`: notarises the macOS `.dmg` in steps (`submit`, `status`, `staple`) without waiting on Apple. Pure helpers are in `notariseMacUtils.ts`. Commands run through `scripts/shared/runCommand.ts`.
+- Releases build on these scripts: see [release.md](release.md).
 
 ## Scripts
 
-- `npm run build:mac`: one universal (arm64 + x86_64) macOS bundle, on the host. Needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- `npm run build:mac`: one universal (arm64 + x86_64) macOS bundle, on the host, signed but not notarised. Needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. It clears the `APPLE_*` notarisation variables (`env -u`) so Tauri skips notarising even if they are set in the shell.
+- `npm run build:mac:notarise`: the same, then Tauri notarises and waits for Apple. Loads `.env` with `node --env-file-if-exists`, then runs the Tauri CLI.
+- `npm run notarise:mac`, `notarise:mac:status`, `notarise:mac:staple`: upload the newest `.dmg` without `--wait`, check Apple's result (with the notary log if rejected), then staple. The submission id is kept in `notarisation.json` next to the `.dmg`.
 - `npm run docker:linux-arm64`: `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`.
 - `npm run docker:linux-x64`: the same in `build-out/linux-x64`.
 - `npm run docker:windows`: NSIS `.exe` in `build-out/windows-x64` and `build-out/windows-arm64`.
@@ -29,5 +33,5 @@ Step-by-step instructions are in `BUILDING.md`.
 ## Limits
 
 - Windows output is NSIS only (no MSI) and is not signed. `cargo-xwin` cross-compiling is experimental in Tauri.
-- macOS signing and notarisation are not set up.
+- macOS is signed with the Developer ID Application cert from the keychain (`bundle.macOS.signingIdentity`). It is notarised only by `build:mac:notarise` or the `notarise:mac` steps, never by `build:mac` or `build:platforms`. See `DEVELOPING.md`.
 - Builds only. Testing against a real disc needs a VM with USB passthrough.

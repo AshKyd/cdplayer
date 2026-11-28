@@ -29,6 +29,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "macOS": {
+      "signingIdentity": "Developer ID Application: Ash Kyd (P5839NX2N5)"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
