@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Slider } from "svelte-akui";
-  import { formatClock } from "$lib/playback/format";
+  import { formatClock } from "../../playback/format";
 
   interface Props {
     /** Seconds into the current track. */

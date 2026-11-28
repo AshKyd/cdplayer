@@ -1,18 +1,16 @@
 <script lang="ts">
   import { InfoBox, NotificationArea } from "svelte-akui";
   import { onMount } from "svelte";
-  import AppControls from "$lib/components/AppControls/AppControls.svelte";
   import FileDrop from "$lib/components/FileDrop/FileDrop.svelte";
   import LastFmScrobbler from "$lib/components/LastFmScrobbler/LastFmScrobbler.svelte";
   import NowPlaying from "$lib/components/NowPlaying/NowPlaying.svelte";
   import { fileNowPlayingState, nowPlayingControls, nowPlayingState } from "$lib/components/NowPlaying/NowPlayingBridge";
-  import TrackTable from "$lib/components/TrackTable/TrackTable.svelte";
+  import PlayerView from "$lib/components/PlayerView/PlayerView.svelte";
   import { toFileTrackRows, toTrackRows } from "$lib/components/TrackTable/trackRows";
-  import Visualiser from "$lib/components/Visualiser/Visualiser.svelte";
   import { CDPlayer } from "$lib/playback/CDPlayer.svelte";
-  import { filesDiscKey } from "$lib/playback/resumePoint";
   import { FilePlayer } from "$lib/playback/FilePlayer.svelte";
   import { isDiscReady, isPlaybackActive } from "$lib/playback/playerMachine";
+  import { filesDiscKey } from "$lib/playback/resumePoint";
   import { WebAudioHandler } from "$lib/playback/WebAudioHandler";
   import { notifications, updateNotifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
@@ -20,14 +18,11 @@
   import { isInside, normalisePath } from "$lib/volumes/paths";
   import { VolumeFilesLoader } from "$lib/volumes/VolumeFilesLoader.svelte";
   import CoverTheme from "$lib/components/CoverTheme/CoverTheme.svelte";
+  import { setWindowFullscreen } from "$lib/window/setWindowFullscreen";
+  import { watchWindowFullscreen } from "$lib/window/watchWindowFullscreen";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { APP_VERSION } from "$lib/about/buildInfo";
   import { notifyUpdateOnLaunch } from "$lib/updates/notifyUpdateOnLaunch";
-  import CoverViewer from "$lib/components/CoverViewer/CoverViewer.svelte";
-  import { riseFade } from "$lib/transitions/riseFade";
-  import { withViewTransition } from "$lib/transitions/withViewTransition";
-  import { setWindowFullscreen } from "$lib/window/setWindowFullscreen";
-  import { watchWindowFullscreen } from "$lib/window/watchWindowFullscreen";
 
   /** One audio output (and one visualiser tap) shared by both players; whichever starts a run takes it over. */
   const handler = new WebAudioHandler({ fadeSeconds: () => 0.1 });
@@ -111,10 +106,15 @@
   /** The cover is shown full size. */
   let isCoverOpen = $state(false);
 
-  /** The cover morphs between the header and the full-size view. */
-  const setCoverOpen = (open: boolean) => withViewTransition(() => (isCoverOpen = open));
-
   // A disc change or eject closes the viewer, so the next disc doesn't open already full size.
+  $effect(() => {
+    if (filesMode || !player.metadata?.coverUrl) isCoverOpen = false;
+  });
+
+  onMount(() => {
+    player.start();
+    volumeLoader.start();
+
     // Only the main window checks on launch; the settings window checks when About is opened.
     void notifyUpdateOnLaunch({
       enabled: settings.checkForUpdatesOnLaunch,
@@ -124,14 +124,6 @@
       notify: (notice) => updateNotifications.notify(notice),
       openReleasePage: openUrl,
     });
-
-  $effect(() => {
-    if (filesMode || !player.metadata?.coverUrl) isCoverOpen = false;
-  });
-
-  onMount(() => {
-    player.start();
-    volumeLoader.start();
 
     // Fullscreen is entered and left through the OS (green button, Ctrl+Cmd+F, Spaces), so the window is the
     // source of truth and the page follows it.
@@ -228,12 +220,6 @@
 />
 <!-- Dropped files have no artist, which Last.fm needs, so only the disc is scrobbled. -->
 <LastFmScrobbler {player} />
-<NotificationArea
-  items={updateNotifications.items}
-  onDismiss={(id) => updateNotifications.dismiss(id)}
-  position="top-right"
-  label="Updates"
-/>
 <CoverTheme coverUrl={filesMode ? undefined : player.metadata?.coverUrl} reading={!filesMode && isReadingDisc} />
 <FileDrop onfiles={(paths) => filePlayer.enqueue(paths)} />
 <NotificationArea
@@ -242,138 +228,65 @@
   position="bottom-right"
   label="Notifications"
 />
+<NotificationArea
+  items={updateNotifications.items}
+  onDismiss={(id) => updateNotifications.dismiss(id)}
+  position="top-right"
+  label="Updates"
+/>
 
 <svelte:window onkeydown={(event) => visualiserOnly && event.key === "Escape" && leaveFullscreen()} />
 
-{#if settings.visualiserEnabled || visualiserOnly}
-  <!-- Keyed so choosing another visualiser in settings starts a fresh canvas. -->
-  {#key settings.visualiserId}
-    <Visualiser
-      visualiserId={settings.visualiserId}
-      readWaveform={(target) => active.readWaveform(target)}
-      playing={isSounding}
-    />
-  {/key}
-{/if}
-
-{#if isCoverOpen && player.metadata?.coverUrl}
-  <CoverViewer
-    coverUrl={player.metadata.coverUrl}
-    alt="Cover of {player.metadata.album}"
-    onclose={() => setCoverOpen(false)}
-  />
-{/if}
-
-<!--
-  The native title bar is an overlay on macOS, so the window is dragged by any bare part of the page. The drag
-  region only applies to the element clicked itself, so the table and controls (children of `main`) still work normally.
--->
-<main class:hidden={visualiserOnly} class:mac={isMac} data-tauri-drag-region={isMac ? "" : undefined}>
-  {#if active.interrupted}
-    <InfoBox variant="warning" title="Audio output was interrupted">Press Play to continue.</InfoBox>
-  {/if}
-  {#if !filesMode && player.unreadableSectors > 0}
-    <InfoBox variant="warning" title="Unreadable sectors">
-      {player.unreadableSectors} sector{player.unreadableSectors === 1 ? "" : "s"} played as silence. The disc may
-      be scratched or dirty.
-    </InfoBox>
-  {/if}
-  {#if !filesMode && player.error}
-    <InfoBox variant="error" title="Playback stopped">{player.error}</InfoBox>
-  {/if}
-
-  {#if !isNothingToShow && hasPlaylist && playlistVisible}
-    {#if !filesMode && !player.metadata && player.metadataError}
+<PlayerView
+  metadata={filesMode ? null : player.metadata}
+  message={albumPlaceholder}
+  busy={!filesMode && isReadingDisc}
+  track={currentTrack}
+  coverless={filesMode}
+  {rows}
+  currentTrackNumber={currentRowNumber}
+  playing={isSounding}
+  transportDisabled={isTransportDisabled}
+  canPrevious={isActive}
+  {canNext}
+  positionSeconds={active.positionSeconds}
+  durationSeconds={active.durationSeconds}
+  seekDisabled={isTransportDisabled || !isActive}
+  showPlaylist={!isNothingToShow}
+  bind:playlistVisible
+  bind:coverOpen={isCoverOpen}
+  visualiserEnabled={settings.visualiserEnabled}
+  visualiserId={settings.visualiserId}
+  {visualiserOnly}
+  readWaveform={(target) => active.readWaveform(target)}
+  macTitlebar={isMac}
+  onplayrow={({ key }) => playRow(key)}
+  onprevious={() => void active.previous()}
+  onplaypause={() => void active.playPause()}
+  onnext={() => void active.next()}
+  onseek={(seconds) => void active.seek(seconds)}
+  onsettings={() => void openSettingsWindow()}
+>
+  {#snippet notices()}
+    {#if active.interrupted}
+      <InfoBox variant="warning" title="Audio output was interrupted">Press Play to continue.</InfoBox>
+    {/if}
+    {#if !filesMode && player.unreadableSectors > 0}
+      <InfoBox variant="warning" title="Unreadable sectors">
+        {player.unreadableSectors} sector{player.unreadableSectors === 1 ? "" : "s"} played as silence. The disc may
+        be scratched or dirty.
+      </InfoBox>
+    {/if}
+    {#if !filesMode && player.error}
+      <InfoBox variant="error" title="Playback stopped">{player.error}</InfoBox>
+    {/if}
+    {#if !isNothingToShow && hasPlaylist && playlistVisible && !filesMode && !player.metadata && player.metadataError}
       <p class="hint">Track names unavailable: {player.metadataError}.</p>
     {/if}
-    <section transition:riseFade>
-      <TrackTable {rows} currentTrackNumber={currentRowNumber} playing={isSounding} onplay={({ key }) => playRow(key)} />
-    </section>
-  {/if}
-
-  <!-- Below the playlist, so it stays at the bottom edge of the window. -->
-  <div class="controls-bar" class:plain={!settings.visualiserEnabled}>
-  <AppControls
-    metadata={filesMode ? null : player.metadata}
-    message={albumPlaceholder}
-    busy={!filesMode && isReadingDisc}
-    coverOpen={isCoverOpen}
-    track={currentTrack}
-    coverless={filesMode}
-    playing={isSounding}
-    transportDisabled={isTransportDisabled}
-    canPrevious={isActive}
-    {canNext}
-    positionSeconds={active.positionSeconds}
-    durationSeconds={active.durationSeconds}
-    seekDisabled={isTransportDisabled || !isActive}
-    bind:playlistVisible
-    playlistToggleable={hasPlaylist}
-    onopencover={() => setCoverOpen(true)}
-    onprevious={() => void active.previous()}
-    onplaypause={() => void active.playPause()}
-    onnext={() => void active.next()}
-    onseek={(seconds) => void active.seek(seconds)}
-    onsettings={() => void openSettingsWindow()}
-  />
-  </div>
-</main>
+  {/snippet}
+</PlayerView>
 
 <style>
-  main {
-    /* Above the background visualiser. */
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    /* Keeps the controls on the bottom edge when there is no track list. */
-    justify-content: flex-end;
-    gap: 0.75rem;
-    height: 100vh;
-    /* No bottom padding: the controls bar runs to the window's bottom edge. */
-    padding: 0.75rem 1rem 0;
-  }
-
-  /* Leaves room for the traffic lights, which sit over the page when the title bar is an overlay. */
-  main.mac {
-    padding-top: 1.75rem;
-  }
-
-  /* The bottom of the window is frosted glass, edge to edge, with a faint line along its top. */
-  .controls-bar {
-    /* Cancels main's side padding so the bar spans the window; its own padding keeps the controls in line with the playlist. */
-    margin-inline: -1rem;
-    padding-inline: 1rem;
-    background: color-mix(in srgb, var(--akui-bg) 40%, transparent);
-    backdrop-filter: blur(12px);
-    border-top: 1px solid color-mix(in srgb, var(--akui-fg) 10%, transparent);
-  }
-
-  /* Nothing is behind the bar without the visualiser, so drop the glass and its top line to blend with the page. */
-  .controls-bar.plain {
-    background: none;
-    backdrop-filter: none;
-    border-top: none;
-  }
-
-  /* Visualiser-only mode: hide all page chrome, keeping the player mounted so playback continues. */
-  main.hidden {
-    display: none;
-  }
-
-  section {
-    flex: 1;
-    min-height: 0;
-    /* Frosted glass: blurs the waveform behind the table, with a light tint so the text stays readable. */
-    background: color-mix(in srgb, var(--akui-bg) 55%, transparent);
-    backdrop-filter: blur(12px);
-    border-radius: var(--akui-radius-m);
-    /* Space above the first row, now that the table header is hidden. */
-    padding-top: 0.75rem;
-    /* Gets its own layer before the transition starts, so the first animated frame isn't spent promoting it. */
-    will-change: transform, opacity;
-  }
-
   .hint {
     color: var(--akui-fg-secondary);
   }

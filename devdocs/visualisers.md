@@ -13,7 +13,9 @@
 
 ## Behaviour
 
-- Runs on the main thread. butterchurn needs `window`, `document` and WebGL2, so it cannot run in a worker.
+- Runs on the main thread. butterchurn needs `window`, `document` and WebGL2, so it cannot run in a worker and is imported dynamically inside `onMount` so `Visualiser` stays SSR-safe when exported.
+- With `contained` set to `true`, the canvas uses `position: absolute` instead of `position: fixed`, so it fills an embedded player frame rather than the whole viewport.
+- `fade` (`true` by default) controls the 300 ms Svelte fade transition on mount and unmount. `onready`, if passed, fires once after the first preset frame renders.
 - Each frame the page reads the `AnalyserNode` bytes (`readWaveform`) and passes them to `render({ audioLevels })`, the same samples for both channels. `readWaveform` delays them by the output latency, so the picture matches Bluetooth speakers (see `web-audio-handler.md`). When not playing it passes silence (128), so the preset settles.
 - butterchurn is given an `OfflineAudioContext` only for its sample rate (44.1 kHz).
 - Changing preset blends over 1.5 s. Settings re-create the component (`{#key}`) anyway.

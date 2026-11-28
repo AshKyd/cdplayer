@@ -50,7 +50,7 @@ The frontend handles playback, gapless transitions, and visualizations, treating
 * **Player lifecycle:** `CDPlayer` is one state machine from no disc, through looking up the disc's metadata, to playing ([player-lifecycle.md](player-lifecycle.md)). Each step only happens in a state that allows it.
 * **Disc detection:** The `DiscWatcher` class ([disc-watcher.md](disc-watcher.md)), owned by `CDPlayer`, polls for the disc while no audio is active and reports when it changes.
 * **Metadata:** Track names, artist and cover come from MusicBrainz and the Cover Art Archive ([musicbrainz.md](musicbrainz.md)), looked up in JS by the disc ID computed from the TOC.
-* **Window UI:** Built with the svelte-akui library: a `DetailsTable` track list, an album header, icon transport buttons, a seek bar and a selectable visualiser as the window background ([ui.md](ui.md), [visualisers.md](visualisers.md)). The components show `CDPlayer`'s state and send it commands. The top bar is a dumb `AppControls` component ([app-controls.md](app-controls.md)). Components can be viewed alone in Storybook ([storybook.md](storybook.md)).
+* **Window UI:** Built with the svelte-akui library: a `DetailsTable` track list, an album header, icon transport buttons, a seek bar and a selectable visualiser as the window background ([ui.md](ui.md), [visualisers.md](visualisers.md)), composed in `PlayerView`. The components show `CDPlayer`'s state and send it commands. The top bar is a dumb `AppControls` component ([app-controls.md](app-controls.md)). Components can be viewed alone in Storybook ([storybook.md](storybook.md)) and are exported for the product website ([component-exports.md](component-exports.md)).
 * **Disc spinner:** The `DiscSpinner` component ([disc-spinner.md](disc-spinner.md)) is the spinning disc shown while a disc is read or looked up.
 * **Notifications:** The `notifications` store ([notifications.md](notifications.md)) feeds an akui `NotificationArea` of toasts at the bottom right, used for file playback problems. No Rust.
 * **Settings:** The `settings` store ([settings.md](settings.md)) is saved to `localStorage`, shared by every part of a window, and synced live to the other windows with Tauri events. The settings window is a second webview that opens the `/settings` route. No Rust.
@@ -66,9 +66,9 @@ The frontend handles playback, gapless transitions, and visualizations, treating
 
 ### 3.3. Build tooling
 * **Docker build:** Linux and Windows bundles are built from macOS in a container ([docker-build.md](docker-build.md)).
-
 * **App icons:** `npm run icons` builds `src-tauri/icons` from a default source and a separate macOS source, including a compiled Icon Composer icon (`Assets.car`) for macOS 26+ ([app-icons.md](app-icons.md)).
 * **Release:** `npm run release:*` bumps the version, builds and notarises, gathers the bundles and makes a draft GitHub release ([release.md](release.md)).
+
 ## 4. Achieving True Gapless Playback
 
 The Web Audio API's hardware clock (`AudioContext.currentTime`) provides sample-accurate gapless transitions. The player treats the disc as one continuous stream of sectors. Track boundaries are not special: chunk N+1 is simply the next sectors after chunk N, whether or not a track changes.

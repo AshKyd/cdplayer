@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Button } from "svelte-akui";
-  import AlbumHeader from "$lib/components/AlbumHeader/AlbumHeader.svelte";
-  import SeekBar from "$lib/components/SeekBar/SeekBar.svelte";
-  import TransportControls from "$lib/components/TransportControls/TransportControls.svelte";
-  import type { DiscMetadata } from "$lib/metadata/types";
+  import AlbumHeader from "../AlbumHeader/AlbumHeader.svelte";
+  import SeekBar from "../SeekBar/SeekBar.svelte";
+  import TransportControls from "../TransportControls/TransportControls.svelte";
+  import type { DiscMetadata } from "../../metadata/types";
 
   interface Props {
     /** The disc's album, artist and cover. `null` when there is no disc, it is being read, it isn't known, or files are playing. */
@@ -36,6 +36,8 @@
     playlistVisible?: boolean;
     /** The playlist button is offered. A playlist of one item has nothing to hide. */
     playlistToggleable?: boolean;
+    /** Keeps only the play/pause button interactive; album art, seek bar and other buttons stay visible but inert. */
+    playPauseOnly?: boolean;
     onopencover?: () => void;
     onprevious?: () => void;
     onplaypause?: () => void;
@@ -63,6 +65,7 @@
     seekDisabled = false,
     playlistVisible = $bindable(true),
     playlistToggleable = true,
+    playPauseOnly = false,
     onopencover,
     onprevious = noop,
     onplaypause = noop,
@@ -74,7 +77,7 @@
 
 <header>
   <!-- Always shown, and kept across discs, so the cover's space can slide in and out as the source changes. -->
-  <div class="album">
+  <div class="album" inert={playPauseOnly}>
     <AlbumHeader {metadata} {message} {busy} {coverOpen} {track} {coverless} {onopencover} />
   </div>
   <div class="transport">
@@ -83,12 +86,13 @@
       disabled={transportDisabled}
       {canPrevious}
       {canNext}
+      {playPauseOnly}
       {onprevious}
       {onplaypause}
       {onnext}
     />
   </div>
-  <div class="window-buttons">
+  <div class="window-buttons" inert={playPauseOnly}>
     {#if playlistToggleable}
       <Button
         variant="ghost"
@@ -100,7 +104,7 @@
     {/if}
     <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" onclick={onsettings} />
   </div>
-  <div class="seek">
+  <div class="seek" inert={playPauseOnly}>
     <SeekBar {positionSeconds} {durationSeconds} disabled={seekDisabled} {onseek} />
   </div>
 </header>

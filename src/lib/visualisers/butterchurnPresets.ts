@@ -1,3 +1,4 @@
+/// <reference path="./butterchurn.d.ts" />
 import { CUSTOM_PRESETS } from "./customPresets";
 import { applyPresetTweaks } from "./presetTweaks";
 import { PRESET_NAMES } from "./visualiserCatalogue";

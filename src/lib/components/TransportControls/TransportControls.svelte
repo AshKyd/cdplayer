@@ -10,17 +10,28 @@
     canPrevious: boolean;
     /** Whether a track is queued after the current one. */
     canNext: boolean;
+    /** Keeps only the play/pause button interactive; previous and next stay visible but inert. */
+    playPauseOnly?: boolean;
     onprevious: () => void;
     onplaypause: () => void;
     onnext: () => void;
   }
 
-  let { playing, disabled, canPrevious, canNext, onprevious, onplaypause, onnext }: Props = $props();
+  let {
+    playing,
+    disabled,
+    canPrevious,
+    canNext,
+    playPauseOnly = false,
+    onprevious,
+    onplaypause,
+    onnext,
+  }: Props = $props();
 </script>
 
 <!-- Unusable buttons fade out but keep their space, so the others don't move. Hidden also drops them from the tab order. -->
 <div class="controls" role="group" aria-label="Playback">
-  <span class="slot" class:hidden={disabled || !canPrevious}>
+  <span class="slot" class:hidden={disabled || !canPrevious} inert={playPauseOnly}>
     <Button
       variant="ghost"
       icon="skip-backward-fill"
@@ -42,7 +53,7 @@
       onclick={onplaypause}
     />
   </span>
-  <span class="slot" class:hidden={disabled || !canNext}>
+  <span class="slot" class:hidden={disabled || !canNext} inert={playPauseOnly}>
     <Button
       variant="ghost"
       icon="skip-forward-fill"

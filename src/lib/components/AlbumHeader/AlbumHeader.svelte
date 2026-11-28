@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Icon } from "svelte-akui";
   import { cubicInOut } from "svelte/easing";
-  import { wipeIn, wipeOut } from "$lib/transitions/wipe";
+  import { wipeIn, wipeOut } from "../../transitions/wipe";
   import { fade, slide } from "svelte/transition";
-  import DiscSpinner from "$lib/components/DiscSpinner/DiscSpinner.svelte";
-  import CopyfitText from "$lib/components/CopyfitText/CopyfitText.svelte";
-  import type { DiscMetadata } from "$lib/metadata/types";
+  import DiscSpinner from "../DiscSpinner/DiscSpinner.svelte";
+  import CopyfitText from "../CopyfitText/CopyfitText.svelte";
+  import type { DiscMetadata } from "../../metadata/types";
 
   interface Props {
     /** The disc's album, artist and cover. `null` when there is no disc, it is being read, or it isn't known. */

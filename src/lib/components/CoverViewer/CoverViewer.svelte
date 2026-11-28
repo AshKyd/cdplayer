@@ -5,10 +5,12 @@
     coverUrl: string;
     /** Describes the cover for screen readers. */
     alt: string;
+    /** Fills the nearest positioned container instead of the whole viewport, for embedded previews. */
+    contained?: boolean;
     onclose: () => void;
   }
 
-  let { coverUrl, alt, onclose }: Props = $props();
+  let { coverUrl, alt, contained = false, onclose }: Props = $props();
 </script>
 
 <svelte:window onkeydown={(event) => event.key === "Escape" && onclose()} />
@@ -17,6 +19,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="viewer"
+  class:contained
   role="presentation"
   onclick={(event) => {
     // Only the empty space closes it; the cover and the back button do their own thing.
@@ -44,6 +47,10 @@
     padding: 32px;
     overflow: hidden;
     background: var(--akui-bg);
+  }
+
+  .viewer.contained {
+    position: absolute;
   }
 
   .backdrop {

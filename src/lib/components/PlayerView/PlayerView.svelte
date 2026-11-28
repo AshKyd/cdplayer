@@ -1,0 +1,282 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import AppControls from "../AppControls/AppControls.svelte";
+  import CoverViewer from "../CoverViewer/CoverViewer.svelte";
+  import TrackTable from "../TrackTable/TrackTable.svelte";
+  import type { TrackRow } from "../TrackTable/trackRows";
+  import Visualiser from "../Visualiser/Visualiser.svelte";
+  import type { DiscMetadata } from "../../metadata/types";
+  import { riseFade } from "../../transitions/riseFade";
+  import { withViewTransition } from "../../transitions/withViewTransition";
+  import { DEFAULT_VISUALISER_ID, type VisualiserId } from "../../visualisers/visualiserCatalogue";
+
+  interface Props {
+    /** The disc's album, artist and cover. `null` when there is no disc, it is being read, or files are playing. */
+    metadata: DiscMetadata | null;
+    /** Shown in place of the album name when there is no `metadata`. */
+    message?: string;
+    /** Shows a spinner in the cover while the disc is being read. */
+    busy?: boolean;
+    /** The track being played, shown in place of the album's title. */
+    track?: { title: string; artist: string; year?: string } | null;
+    /** The source has no cover art (audio files), so the cover's space is dropped. */
+    coverless?: boolean;
+    /** Track rows to show in the playlist table. */
+    rows?: TrackRow[];
+    /** 1-based row number of the current track. */
+    currentTrackNumber?: number | null;
+    /** Whether audio is sounding (shows pause button and drives the visualiser). */
+    playing?: boolean;
+    /** Disables transport buttons when nothing can be played. */
+    transportDisabled?: boolean;
+    /** Whether there is a previous track or restart point. */
+    canPrevious?: boolean;
+    /** Whether another track follows the current one. */
+    canNext?: boolean;
+    /** Current playback position in seconds. */
+    positionSeconds?: number;
+    /** Length of the current track in seconds. */
+    durationSeconds?: number;
+    /** Disables the seek bar when nothing is active. */
+    seekDisabled?: boolean;
+    /** Allows showing the playlist section when there are 2 or more rows. */
+    showPlaylist?: boolean;
+    /** Whether the playlist drawer is expanded. */
+    playlistVisible?: boolean;
+    /** Whether the full-size cover viewer is open. */
+    coverOpen?: boolean;
+    /** Renders the butterchurn visualiser behind the player chrome. */
+    visualiserEnabled?: boolean;
+    /** Butterchurn preset name or `"random"`. */
+    visualiserId?: VisualiserId;
+    /** Hides all player chrome so only the visualiser fills the frame (fullscreen mode). */
+    visualiserOnly?: boolean;
+    /** When true, the host renders the visualiser behind this frame, so PlayerView stays transparent and skips its own canvas. */
+    externalVisualiser?: boolean;
+    /** Fills `target` with unsigned 8-bit PCM waveform samples (128 = silence). */
+    readWaveform?: (target: Uint8Array<ArrayBuffer>) => boolean;
+    /** Sizes the player to its parent container instead of the full viewport, for embedded previews. */
+    contained?: boolean;
+    /** Leaves top padding and enables Tauri drag-region for the overlay macOS titlebar. */
+    macTitlebar?: boolean;
+    /** Keeps only the play/pause button interactive; all other player controls stay visible but inert. */
+    playPauseOnly?: boolean;
+    /** Optional status banners or hints shown above the track table. */
+    notices?: Snippet;
+    /** Optional overlay rendered above the player chrome inside the frame. */
+    overlay?: Snippet;
+    onplayrow?: (row: TrackRow) => void;
+    onprevious?: () => void;
+    onplaypause?: () => void;
+    onnext?: () => void;
+    onseek?: (seconds: number) => void;
+    onsettings?: () => void;
+  }
+
+  const noop = () => {};
+  const silentWaveform = () => false;
+
+  let {
+    metadata,
+    message = "",
+    busy = false,
+    track = null,
+    coverless = false,
+    rows = [],
+    currentTrackNumber = null,
+    playing = false,
+    transportDisabled = false,
+    canPrevious = false,
+    canNext = false,
+    positionSeconds = 0,
+    durationSeconds = 0,
+    seekDisabled = false,
+    showPlaylist = true,
+    playlistVisible = $bindable(true),
+    coverOpen = $bindable(false),
+    visualiserEnabled = true,
+    visualiserId = DEFAULT_VISUALISER_ID,
+    visualiserOnly = false,
+    externalVisualiser = false,
+    readWaveform = silentWaveform,
+    contained = false,
+    macTitlebar = false,
+    playPauseOnly = false,
+    notices,
+    overlay,
+    onplayrow = noop,
+    onprevious = noop,
+    onplaypause = noop,
+    onnext = noop,
+    onseek = noop,
+    onsettings = noop,
+  }: Props = $props();
+
+  /** A list of one track has nothing to choose between, so it is never shown (and has no toggle to hide it). */
+  const hasPlaylist = $derived(rows.length >= 2);
+
+  /** The cover morphs between the header and the full-size view. */
+  const setCoverOpen = (open: boolean) => withViewTransition(() => (coverOpen = open));
+</script>
+
+<div
+  class="player-frame"
+  class:contained
+  class:transparent={externalVisualiser && visualiserEnabled}
+>
+  {#if !externalVisualiser && (visualiserEnabled || visualiserOnly)}
+    <!-- Keyed so choosing another visualiser starts a fresh canvas. -->
+    {#key visualiserId}
+      <Visualiser {visualiserId} {readWaveform} {playing} {contained} />
+    {/key}
+  {/if}
+
+  {#if coverOpen && metadata?.coverUrl}
+    <CoverViewer
+      coverUrl={metadata.coverUrl}
+      alt="Cover of {metadata.album}"
+      {contained}
+      onclose={() => setCoverOpen(false)}
+    />
+  {/if}
+
+  <!--
+    In the standalone desktop window, `<main>` is the document landmark and on macOS drags the window by any bare area.
+    When embedded (`contained`), a `<div>` avoids nesting a second `<main>` inside the host page.
+  -->
+  <svelte:element
+    this={contained ? "div" : "main"}
+    class="player-chrome"
+    class:contained
+    class:hidden={visualiserOnly}
+    class:mac={macTitlebar}
+    data-tauri-drag-region={macTitlebar ? "" : undefined}
+  >
+    {@render notices?.()}
+
+    {#if showPlaylist && hasPlaylist && playlistVisible}
+      <section class="playlist-panel" transition:riseFade>
+        <TrackTable {rows} {currentTrackNumber} {playing} onplay={onplayrow} />
+      </section>
+    {/if}
+
+    <!-- Below the playlist, so it stays at the bottom edge of the window. -->
+    <div class="controls-bar" class:plain={!visualiserEnabled}>
+      <AppControls
+        {metadata}
+        {message}
+        {busy}
+        {coverOpen}
+        {track}
+        {coverless}
+        {playing}
+        {transportDisabled}
+        {canPrevious}
+        {canNext}
+        {positionSeconds}
+        {durationSeconds}
+        {seekDisabled}
+        bind:playlistVisible
+        playlistToggleable={hasPlaylist}
+        {playPauseOnly}
+        onopencover={() => setCoverOpen(true)}
+        {onprevious}
+        {onplaypause}
+        {onnext}
+        {onseek}
+        {onsettings}
+      />
+    </div>
+  </svelte:element>
+
+  {@render overlay?.()}
+</div>
+
+<style>
+  /*
+   * Frosted glass over the visualiser. Butterchurn always draws on black, so dark themes need only a thin tint.
+   * Light themes need far more: a near-opaque tint, and a backdrop brightened before it is blurred, so the glass
+   * reads as light with the visualiser's colour showing through rather than as grey over black.
+   */
+  .player-frame {
+    position: relative;
+    --glass-panel-tint: 55%;
+    --glass-bar-tint: 40%;
+    --glass-backdrop-filter: blur(12px);
+  }
+
+  :global([data-theme="light"]) .player-frame {
+    --glass-panel-tint: 82%;
+    --glass-bar-tint: 78%;
+    --glass-backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+  }
+
+  .player-frame.contained {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--akui-bg);
+  }
+
+  .player-frame.transparent {
+    background: transparent;
+  }
+
+  .player-chrome {
+    /* Above the background visualiser. */
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    /* Keeps the controls on the bottom edge when there is no track list. */
+    justify-content: flex-end;
+    gap: 0.75rem;
+    height: 100vh;
+    /* No bottom padding: the controls bar runs to the window's bottom edge. */
+    padding: 0.75rem 1rem 0;
+  }
+
+  .player-chrome.contained {
+    height: 100%;
+  }
+
+  /* Leaves room for the traffic lights, which sit over the page when the title bar is an overlay. */
+  .player-chrome.mac {
+    padding-top: 1.75rem;
+  }
+
+  /* The bottom of the window is frosted glass, edge to edge, with a faint line along its top. */
+  .controls-bar {
+    /* Cancels chrome's side padding so the bar spans the window; its own padding keeps the controls in line with the playlist. */
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    background: color-mix(in srgb, var(--akui-bg) var(--glass-bar-tint), transparent);
+    backdrop-filter: var(--glass-backdrop-filter);
+    border-top: 1px solid color-mix(in srgb, var(--akui-fg) 10%, transparent);
+  }
+
+  /* Nothing is behind the bar without the visualiser, so drop the glass and its top line to blend with the page. */
+  .controls-bar.plain {
+    background: none;
+    backdrop-filter: none;
+    border-top: none;
+  }
+
+  /* Visualiser-only mode: hide all page chrome, keeping the player mounted so playback continues. */
+  .player-chrome.hidden {
+    display: none;
+  }
+
+  .playlist-panel {
+    flex: 1;
+    min-height: 0;
+    /* Frosted glass: blurs the visualiser behind the table, with a tint so the text stays readable. */
+    background: color-mix(in srgb, var(--akui-bg) var(--glass-panel-tint), transparent);
+    backdrop-filter: var(--glass-backdrop-filter);
+    border-radius: var(--akui-radius-m);
+    /* Space above the first row, now that the table header is hidden. */
+    padding-top: 0.75rem;
+    /* Gets its own layer before the transition starts, so the first animated frame isn't spent promoting it. */
+    will-change: transform, opacity;
+  }
+</style>

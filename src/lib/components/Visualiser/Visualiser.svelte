@@ -1,11 +1,12 @@
 <script lang="ts">
-  import butterchurn from "butterchurn";
+  /// <reference path="../../visualisers/butterchurn.d.ts" />
+  import type butterchurn from "butterchurn";
   import { onMount } from "svelte";
-  import { fade } from "svelte/transition";
-  import { WAVEFORM_SAMPLES } from "$lib/playback/WebAudioHandler";
-  import { listPresetNames, loadButterchurnPreset } from "$lib/visualisers/butterchurnPresets";
-  import { pickRandomPresetName } from "$lib/visualisers/pickRandomPresetName";
-  import { RANDOM_PRESET_SECONDS, RANDOM_VISUALISER_ID, type VisualiserId } from "$lib/visualisers/visualiserCatalogue";
+  import { fade as fadeTransition } from "svelte/transition";
+  import { WAVEFORM_SAMPLES } from "../../playback/WebAudioHandler";
+  import { listPresetNames, loadButterchurnPreset } from "../../visualisers/butterchurnPresets";
+  import { pickRandomPresetName } from "../../visualisers/pickRandomPresetName";
+  import { RANDOM_PRESET_SECONDS, RANDOM_VISUALISER_ID, type VisualiserId } from "../../visualisers/visualiserCatalogue";
 
   interface Props {
     /** The name of the butterchurn preset to run, or `"random"` to keep changing it. */
@@ -14,9 +15,15 @@
     readWaveform: (target: Uint8Array<ArrayBuffer>) => boolean;
     /** True while audio is sounding. When false, silence is fed in so the preset settles. */
     playing: boolean;
+    /** Fills the nearest positioned container instead of the whole viewport, for embedded previews. */
+    contained?: boolean;
+    /** Runs Svelte's fade transition on mount and unmount. Disable when a host manages opacity itself (e.g. a crossfade). */
+    fade?: boolean;
+    /** Called once the first preset frame has rendered to the canvas. */
+    onready?: () => void;
   }
 
-  let { visualiserId, readWaveform, playing }: Props = $props();
+  let { visualiserId, readWaveform, playing, contained = false, fade = true, onready }: Props = $props();
 
   const TARGET_FPS = 30;
   const FRAME_INTERVAL_MS = 1000 / TARGET_FPS;
@@ -84,10 +91,13 @@
   let presetLoaded = false;
 
   /**
-   * Butterchurn needs `window`, `document` and WebGL2, so it runs on the main thread (not in a worker).
-   * The page reads the analyser's samples each frame and gives them to butterchurn directly.
+   * Butterchurn needs `window`, `document` and WebGL2, so it is imported lazily on mount (keeping SSR safe)
+   * and runs on the main thread. The page reads the analyser's samples each frame and gives them to butterchurn directly.
    */
   onMount(() => {
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
+
     /** The canvas size to draw at: device pixels, scaled down if the canvas is big (see the constants above). */
     const size = () => {
       const width = canvas.clientWidth * devicePixelRatio;
@@ -96,65 +106,83 @@
       const scale = Math.min(pixels > FULL_RESOLUTION_MAX_PIXELS ? BIG_CANVAS_SCALE : 1, Math.sqrt(MAX_RENDER_PIXELS / pixels));
       return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
     };
-    const initial = size();
-    canvas.width = initial.width;
-    canvas.height = initial.height;
-    // Butterchurn sizes its textures as width x pixelRatio. The size above is already in device pixels, so the
-    // ratio must be 1: passing devicePixelRatio again draws 4x the pixels on a 2x display for no gain.
-    const created = butterchurn.createVisualizer(new OfflineAudioContext(2, 1, SAMPLE_RATE), canvas, {
-      ...initial,
-      pixelRatio: 1,
-    });
 
-    const samples = new Uint8Array(WAVEFORM_SAMPLES);
-    const drawFrame = () => {
-      if (!presetLoaded) return;
-      const hasSamples = playing && readWaveform(samples);
-      if (!hasSamples) samples.fill(128);
-      // Butterchurn reads exactly `BUTTERCHURN_SAMPLES`, so it gets the newest ones. The analyser is mono;
-      // both channels get the same samples.
-      const latest = samples.subarray(samples.length - BUTTERCHURN_SAMPLES);
-      const renderStart = performance.now();
-      created.render({ audioLevels: { timeByteArray: latest, timeByteArrayL: latest, timeByteArrayR: latest } });
-      recordFrame(performance.now() - renderStart);
-    };
+    void import("butterchurn")
+      .then(({ default: butterchurnLib }) => {
+        if (disposed || !canvas) return;
+        const initial = size();
+        canvas.width = initial.width;
+        canvas.height = initial.height;
+        // Butterchurn sizes its textures as width x pixelRatio. The size above is already in device pixels, so the
+        // ratio must be 1: passing devicePixelRatio again draws 4x the pixels on a 2x display for no gain.
+        const created = butterchurnLib.createVisualizer(new OfflineAudioContext(2, 1, SAMPLE_RATE), canvas, {
+          ...initial,
+          pixelRatio: 1,
+        });
 
-    const resize = () => {
-      const { width, height } = size();
-      if (width === canvas.width && height === canvas.height) return;
-      // Setting the size blanks the canvas, so draw straight away rather than show nothing until the next frame.
-      canvas.width = width;
-      canvas.height = height;
-      if (!presetLoaded) return;
-      created.setRendererSize(width, height);
-      drawFrame();
-    };
-    // Until the size settles the browser stretches the old picture to fit, which is smooth and costs nothing.
-    let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    const observer = new ResizeObserver(() => {
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(resize, RESIZE_SETTLE_MS);
-    });
-    observer.observe(canvas);
+        const samples = new Uint8Array(WAVEFORM_SAMPLES);
+        let notifiedReady = false;
+        const drawFrame = () => {
+          if (!presetLoaded) return;
+          const hasSamples = playing && readWaveform(samples);
+          if (!hasSamples) samples.fill(128);
+          // Butterchurn reads exactly `BUTTERCHURN_SAMPLES`, so it gets the newest ones. The analyser is mono;
+          // both channels get the same samples.
+          const latest = samples.subarray(samples.length - BUTTERCHURN_SAMPLES);
+          const renderStart = performance.now();
+          created.render({ audioLevels: { timeByteArray: latest, timeByteArrayL: latest, timeByteArrayR: latest } });
+          recordFrame(performance.now() - renderStart);
+          if (!notifiedReady) {
+            notifiedReady = true;
+            onready?.();
+          }
+        };
 
-    let frameId = 0;
-    let lastFrameTime = 0;
-    const tick = (now: number) => {
-      frameId = requestAnimationFrame(tick);
-      // Skip display frames until the next 30 fps slot is due.
-      if (now - lastFrameTime < FRAME_INTERVAL_MS - FRAME_TIMING_SLACK_MS) return;
-      lastFrameTime = now;
-      drawFrame();
-    };
-    frameId = requestAnimationFrame(tick);
+        const resize = () => {
+          const { width, height } = size();
+          if (width === canvas.width && height === canvas.height) return;
+          // Setting the size blanks the canvas, so draw straight away rather than show nothing until the next frame.
+          canvas.width = width;
+          canvas.height = height;
+          if (!presetLoaded) return;
+          created.setRendererSize(width, height);
+          drawFrame();
+        };
+        // Until the size settles the browser stretches the old picture to fit, which is smooth and costs nothing.
+        let settleTimer: ReturnType<typeof setTimeout> | undefined;
+        const observer = new ResizeObserver(() => {
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(resize, RESIZE_SETTLE_MS);
+        });
+        observer.observe(canvas);
 
-    renderer = created;
+        let frameId = 0;
+        let lastFrameTime = 0;
+        const tick = (now: number) => {
+          frameId = requestAnimationFrame(tick);
+          // Skip display frames until the next 30 fps slot is due.
+          if (now - lastFrameTime < FRAME_INTERVAL_MS - FRAME_TIMING_SLACK_MS) return;
+          lastFrameTime = now;
+          drawFrame();
+        };
+        frameId = requestAnimationFrame(tick);
+
+        renderer = created;
+        cleanup = () => {
+          renderer = undefined;
+          cancelAnimationFrame(frameId);
+          clearTimeout(settleTimer);
+          observer.disconnect();
+          created.loseGLContext();
+        };
+      })
+      .catch((reason) => {
+        console.error(JSON.stringify({ message: "Could not load butterchurn", error: String(reason) }));
+      });
+
     return () => {
-      renderer = undefined;
-      cancelAnimationFrame(frameId);
-      clearTimeout(settleTimer);
-      observer.disconnect();
-      created.loseGLContext();
+      disposed = true;
+      cleanup?.();
     };
   });
 
@@ -206,7 +234,7 @@
 </script>
 
 <!-- `global`: the page's {#if}/{#key} creates and removes this component, not a block inside it. -->
-<canvas bind:this={canvas} aria-label="Visualiser" transition:fade|global={{ duration: 300 }}></canvas>
+<canvas bind:this={canvas} class:contained aria-label="Visualiser" transition:fadeTransition|global={{ duration: fade ? 300 : 0 }}></canvas>
 
 <style>
   /* A backdrop for the whole window, behind the page content and ignoring the pointer. */
@@ -217,5 +245,9 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
+  }
+
+  canvas.contained {
+    position: absolute;
   }
 </style>

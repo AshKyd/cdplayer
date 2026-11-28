@@ -1,6 +1,6 @@
-import { SECTORS_PER_SECOND, type Track } from "$lib/disc/types";
-import type { FileTrack } from "$lib/files/fileTrack";
-import { formatClock } from "$lib/playback/format";
+import { SECTORS_PER_SECOND, type Track } from "../../disc/types";
+import type { FileTrack } from "../../files/fileTrack";
+import { formatClock } from "../../playback/format";
 
 export interface TrackRow {
   /** Unique per row: the track number for a disc, the file's id for a file. Finds the track again when a row is played. */

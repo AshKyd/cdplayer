@@ -3,6 +3,98 @@
   "version": "0.1.0",
   "description": "",
   "type": "module",
+  "exports": {
+    "./components/PlayerView": {
+      "svelte": "./src/lib/components/PlayerView/PlayerView.svelte",
+      "types": "./src/lib/components/PlayerView/PlayerView.svelte",
+      "default": "./src/lib/components/PlayerView/PlayerView.svelte"
+    },
+    "./components/AppControls": {
+      "svelte": "./src/lib/components/AppControls/AppControls.svelte",
+      "types": "./src/lib/components/AppControls/AppControls.svelte",
+      "default": "./src/lib/components/AppControls/AppControls.svelte"
+    },
+    "./components/AlbumHeader": {
+      "svelte": "./src/lib/components/AlbumHeader/AlbumHeader.svelte",
+      "types": "./src/lib/components/AlbumHeader/AlbumHeader.svelte",
+      "default": "./src/lib/components/AlbumHeader/AlbumHeader.svelte"
+    },
+    "./components/CopyfitText": {
+      "svelte": "./src/lib/components/CopyfitText/CopyfitText.svelte",
+      "types": "./src/lib/components/CopyfitText/CopyfitText.svelte",
+      "default": "./src/lib/components/CopyfitText/CopyfitText.svelte"
+    },
+    "./components/CoverViewer": {
+      "svelte": "./src/lib/components/CoverViewer/CoverViewer.svelte",
+      "types": "./src/lib/components/CoverViewer/CoverViewer.svelte",
+      "default": "./src/lib/components/CoverViewer/CoverViewer.svelte"
+    },
+    "./components/DiscSpinner": {
+      "svelte": "./src/lib/components/DiscSpinner/DiscSpinner.svelte",
+      "types": "./src/lib/components/DiscSpinner/DiscSpinner.svelte",
+      "default": "./src/lib/components/DiscSpinner/DiscSpinner.svelte"
+    },
+    "./components/SeekBar": {
+      "svelte": "./src/lib/components/SeekBar/SeekBar.svelte",
+      "types": "./src/lib/components/SeekBar/SeekBar.svelte",
+      "default": "./src/lib/components/SeekBar/SeekBar.svelte"
+    },
+    "./components/TrackTable": {
+      "svelte": "./src/lib/components/TrackTable/TrackTable.svelte",
+      "types": "./src/lib/components/TrackTable/TrackTable.svelte",
+      "default": "./src/lib/components/TrackTable/TrackTable.svelte"
+    },
+    "./components/TrackTable/trackRows": {
+      "types": "./src/lib/components/TrackTable/trackRows.ts",
+      "default": "./src/lib/components/TrackTable/trackRows.ts"
+    },
+    "./components/TransportControls": {
+      "svelte": "./src/lib/components/TransportControls/TransportControls.svelte",
+      "types": "./src/lib/components/TransportControls/TransportControls.svelte",
+      "default": "./src/lib/components/TransportControls/TransportControls.svelte"
+    },
+    "./components/Visualiser": {
+      "svelte": "./src/lib/components/Visualiser/Visualiser.svelte",
+      "types": "./src/lib/components/Visualiser/Visualiser.svelte",
+      "default": "./src/lib/components/Visualiser/Visualiser.svelte"
+    },
+    "./visualisers/visualiserCatalogue": {
+      "types": "./src/lib/visualisers/visualiserCatalogue.ts",
+      "default": "./src/lib/visualisers/visualiserCatalogue.ts"
+    },
+    "./visualisers/butterchurnPresets": {
+      "types": "./src/lib/visualisers/butterchurnPresets.ts",
+      "default": "./src/lib/visualisers/butterchurnPresets.ts"
+    },
+    "./theme/coverColours/extractCoverColours": {
+      "types": "./src/lib/theme/coverColours/extractCoverColours.ts",
+      "default": "./src/lib/theme/coverColours/extractCoverColours.ts"
+    },
+    "./theme/coverColours/pickCoverColours": {
+      "types": "./src/lib/theme/coverColours/pickCoverColours.ts",
+      "default": "./src/lib/theme/coverColours/pickCoverColours.ts"
+    },
+    "./transitions/riseFade": {
+      "types": "./src/lib/transitions/riseFade.ts",
+      "default": "./src/lib/transitions/riseFade.ts"
+    },
+    "./transitions/withViewTransition": {
+      "types": "./src/lib/transitions/withViewTransition.ts",
+      "default": "./src/lib/transitions/withViewTransition.ts"
+    },
+    "./playback/WebAudioHandler": {
+      "types": "./src/lib/playback/WebAudioHandler.ts",
+      "default": "./src/lib/playback/WebAudioHandler.ts"
+    },
+    "./playback/format": {
+      "types": "./src/lib/playback/format.ts",
+      "default": "./src/lib/playback/format.ts"
+    },
+    "./metadata/types": {
+      "types": "./src/lib/metadata/types.ts",
+      "default": "./src/lib/metadata/types.ts"
+    }
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
