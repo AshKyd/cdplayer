@@ -40,9 +40,9 @@ Add the name to `PRESET_NAMES`. For a pack preset, spell it exactly as the pack 
 - Tried and removed: a mids row (lit nearly all the time), and streams of 16 particles in flight per emitter.
 - GLSL is not compiled by the tests. Check it in Storybook (the console shows compile errors).
 
-## Frame rate
+## Pixel ratio
 
-`Visualiser.svelte` logs `visualiserFps` and `renderMs` (CPU time in `render()`) every 5 s. A slow GPU shows as low fps with low `renderMs`. The textures are `width * pixelRatio` and the component already passes device pixels, so `pixelRatio` is 1.
+The textures are `width * pixelRatio` and the component already passes device pixels, so `pixelRatio` is 1.
 
 ## Limits
 

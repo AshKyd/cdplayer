@@ -54,35 +54,7 @@
   /** Butterchurn's own analyser size; `updateAudio` throws if given more. */
   const BUTTERCHURN_SAMPLES = 1024;
 
-  const FPS_REPORT_INTERVAL_MS = 5000;
-
   type Renderer = ReturnType<typeof butterchurn.createVisualizer>;
-
-  let framesSinceReport = 0;
-  let renderMsSinceReport = 0;
-  let lastReportTime = 0;
-
-  /**
-   * Logs the average framerate and the average time `render()` took on the CPU every `FPS_REPORT_INTERVAL_MS`.
-   * `renderMs` only covers building and submitting the work: a slow GPU shows as a low `fps` with a low `renderMs`.
-   */
-  function recordFrame(renderMs: number) {
-    const now = performance.now();
-    if (!lastReportTime) lastReportTime = now;
-    framesSinceReport += 1;
-    renderMsSinceReport += renderMs;
-    const elapsedMs = now - lastReportTime;
-    if (elapsedMs < FPS_REPORT_INTERVAL_MS) return;
-    console.log(
-      JSON.stringify({
-        visualiserFps: Number(((framesSinceReport * 1000) / elapsedMs).toFixed(1)),
-        renderMs: Number((renderMsSinceReport / framesSinceReport).toFixed(1)),
-      }),
-    );
-    framesSinceReport = 0;
-    renderMsSinceReport = 0;
-    lastReportTime = now;
-  }
 
   let canvas: HTMLCanvasElement;
   /** Set once butterchurn exists. The effects below wait for it. */
@@ -129,9 +101,7 @@
           // Butterchurn reads exactly `BUTTERCHURN_SAMPLES`, so it gets the newest ones. The analyser is mono;
           // both channels get the same samples.
           const latest = samples.subarray(samples.length - BUTTERCHURN_SAMPLES);
-          const renderStart = performance.now();
           created.render({ audioLevels: { timeByteArray: latest, timeByteArrayL: latest, timeByteArrayR: latest } });
-          recordFrame(performance.now() - renderStart);
           if (!notifiedReady) {
             notifiedReady = true;
             onready?.();

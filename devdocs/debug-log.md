@@ -22,6 +22,7 @@ Tauri's app log dir:
 
 - On launch, `cdplayer.log` is renamed to `cdplayer-previous.log` (replacing the older one) and a new `cdplayer.log` starts. The previous one is kept because a user who hit a crash relaunches the app to find the button.
 - The first line is the app name, version, OS and architecture.
+- Each line is `[date][time][LEVEL][target] message`. Webview lines show the target `webview` only: the plugin's JS location is always `tauriLogWriter.ts`, so it is dropped (`shown_target`).
 - Levels: our Rust code (`cdplayer_lib`) and the webviews from debug up; other crates from info up.
 - Every `console.debug/log/info/warn/error` call in a window still prints, and is also written to the file (`log` as info). Values are joined as text; an `Error` keeps its stack.
 - `createLogger(scope)` prints `[scope] {"message":…,…details}`, so lines can be searched by scope.

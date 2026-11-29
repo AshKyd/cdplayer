@@ -47,6 +47,15 @@ fn is_wanted(metadata: &log::Metadata) -> bool {
     metadata.level() <= log::Level::Info || target.starts_with("cdplayer_lib") || target.starts_with(WEBVIEW_TARGET)
 }
 
+/**
+ * The target as shown in the file. A webview line's target carries the JS location the plugin took from the stack,
+ * which is always `tauriLogWriter.ts` (the plugin records its caller, and we are always the caller). It says
+ * nothing, so only `webview` is kept; our `[scope]` prefixes say where a line came from.
+ */
+fn shown_target(target: &str) -> &str {
+    if target.starts_with(WEBVIEW_TARGET) { WEBVIEW_TARGET } else { target }
+}
+
 fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_log::Builder::new()
         .clear_targets()
@@ -56,7 +65,23 @@ fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .filter(is_wanted)
         .max_file_size(MAX_LOG_BYTES)
         .rotation_strategy(RotationStrategy::KeepOne)
+        // Sets the local time for rotated file names. Its own line format is replaced by `format` below.
         .timezone_strategy(TimezoneStrategy::UseLocal)
+        .format(|out, message, record| {
+            let now = TimezoneStrategy::UseLocal.get_now();
+            out.finish(format_args!(
+                "[{}-{:02}-{:02}][{:02}:{:02}:{:02}][{}][{}] {}",
+                now.year(),
+                now.month() as u8,
+                now.day(),
+                now.hour(),
+                now.minute(),
+                now.second(),
+                record.level(),
+                shown_target(record.target()),
+                message
+            ))
+        })
         .build()
 }
 
@@ -87,6 +112,15 @@ mod tests {
         assert!(!dir.join("cdplayer.log").exists());
         assert_eq!(std::fs::read_to_string(dir.join(PREVIOUS_LOG_FILE)).unwrap(), "last launch");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn webview_lines_drop_the_writer_location() {
+        assert_eq!(
+            shown_target("webview::tauriLogWriter@http://localhost:1420/src/lib/debugLog/tauriLogWriter.ts:12:73"),
+            "webview"
+        );
+        assert_eq!(shown_target("cdplayer_lib::debug_log"), "cdplayer_lib::debug_log");
     }
 
     #[test]
