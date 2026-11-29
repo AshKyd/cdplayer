@@ -52,7 +52,7 @@ fn resolve_range(toc: &Toc, request: &ChunkRequest) -> Option<(i32, u32)> {
     Some((track.first_sector + request.start_sector as i32, sector_count))
 }
 
-fn text_response(status: StatusCode, message: &str) -> Response<Vec<u8>> {
+pub fn text_response(status: StatusCode, message: &str) -> Response<Vec<u8>> {
     Response::builder()
         .status(status)
         .header("Access-Control-Allow-Origin", "*")
@@ -93,9 +93,8 @@ mod tests {
     use crate::disc::{
         SECTOR_BYTES, Track,
         fake::{FakeDisc, FakeDrive},
-        reader::spawn_reader_with,
+        reader::{ReaderTimings, spawn_reader_with},
     };
-    use std::time::Duration;
 
     fn toc() -> Toc {
         Toc {
@@ -141,9 +140,12 @@ mod tests {
         assert_eq!(resolve_range(&toc(), &near_end), Some((1090, 10)));
     }
 
+    /// A reader that has had its first look at the drive, as the frontend's first `get_toc` does.
     fn reader_for(drive: &FakeDrive) -> DiscHandle {
         let drive = drive.clone();
-        spawn_reader_with(move || drive.open(), Duration::from_secs(1)).expect("reader starts")
+        let handle = spawn_reader_with(move || drive.open(), ReaderTimings::default()).expect("reader starts");
+        let _ = handle.reload();
+        handle
     }
 
     fn fake_disc(bad_sectors: Vec<i32>) -> DiscHandle {

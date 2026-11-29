@@ -85,8 +85,9 @@ fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// Logs a panic with its backtrace before the default hook runs. Release builds abort on panic, so this is the
-/// only record of one. Each line is written straight to the file, so it lands before the abort.
+/// Logs a panic with its backtrace before the default hook runs. Most panics are then caught by
+/// `panic_guard::catch_panic`; for one that isn't, this is the only record. Each line is written straight to the
+/// file, so it lands even if the app then ends.
 fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

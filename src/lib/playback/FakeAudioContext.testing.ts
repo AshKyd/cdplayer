@@ -70,6 +70,8 @@ export class FakeAudioContext {
   resumeCalls = 0;
   /** Makes `resume()` fail, like a webview that needs a user gesture first. */
   resumeShouldFail = false;
+  /** Makes `resume()` never settle, like WebKit with no output device. */
+  resumeHangs = false;
 
   #listeners = new Set<() => void>();
 
@@ -91,6 +93,8 @@ export class FakeAudioContext {
 
   async resume() {
     this.resumeCalls++;
+    // WebKit can leave the promise unsettled while the output is gone.
+    if (this.resumeHangs) return new Promise<void>(() => {});
     if (this.resumeShouldFail) throw new Error("resume needs a user gesture");
     this.setState("running");
   }

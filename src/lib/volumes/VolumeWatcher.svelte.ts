@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import type { OpticalVolume } from "./types";
 
 interface Options {
@@ -8,7 +10,11 @@ interface Options {
   intervalMs?: number;
   /** Called when the set of mounted discs changes, including the first check (possibly with none). `checkNow()` waits for it. */
   onChange?: (volumes: OpticalVolume[]) => void | Promise<void>;
+  /** Longest one listing may take before the check is skipped, so a stuck one can't stop the checks for good. */
+  listTimeoutMs?: number;
 }
+
+const log = createLogger("volume-watcher");
 
 /**
  * Notices data and MP3 CDs being inserted or ejected by listing the mounted discs at an interval.
@@ -21,6 +27,7 @@ export class VolumeWatcher {
   #loadVolumes: () => Promise<OpticalVolume[]>;
   #intervalMs: number;
   #onChange: (volumes: OpticalVolume[]) => void | Promise<void>;
+  #listTimeoutMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
   #checking = false;
   /** The mount paths of the last result; `undefined` until the first check finishes. */
@@ -30,7 +37,9 @@ export class VolumeWatcher {
     loadVolumes = () => invoke<OpticalVolume[]>("list_optical_volumes"),
     intervalMs = 3000,
     onChange = () => {},
+    listTimeoutMs = 10_000,
   }: Options = {}) {
+    this.#listTimeoutMs = listTimeoutMs;
     this.#loadVolumes = loadVolumes;
     this.#intervalMs = intervalMs;
     this.#onChange = onChange;
@@ -52,9 +61,18 @@ export class VolumeWatcher {
   async checkNow(): Promise<void> {
     if (this.#checking) return;
     this.#checking = true;
-    // A failed listing is treated as no discs, so an eject is still noticed.
-    const volumes = await this.#loadVolumes().catch(() => []);
+    // A failed listing is treated as no discs, so an eject is still noticed. A listing that doesn't answer
+    // in time is skipped instead: counting it as "no discs" would drop a playing disc's playlist.
+    const volumes = await withTimeout(this.#loadVolumes(), {
+      milliseconds: this.#listTimeoutMs,
+      message: "listing the discs took too long",
+    }).catch((reason: unknown) => {
+      if (!(reason instanceof TimeoutError)) return [];
+      log.warn("Disc listing timed out, skipping this check", { timeoutMs: this.#listTimeoutMs });
+      return null;
+    });
     this.#checking = false;
+    if (!volumes) return;
 
     const mountPaths = JSON.stringify(volumes.map(({ mount_path }) => mount_path).sort());
     if (mountPaths === this.#lastMountPaths) return;

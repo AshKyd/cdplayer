@@ -17,7 +17,7 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 ## API
 
 - `open_audio_file(path, readAhead) -> { id, duration_seconds, size_bytes }`. The path must be an existing file with an audio extension (mp3, m4a, mp4, aac, flac, ogg, oga, wav, aif, aiff, caf, mka). `duration_seconds` is 0 if the file doesn't say. `readAhead` defaults to true; false turns off the OS's read-ahead on the file (`F_RDAHEAD` on macOS, `POSIX_FADV_RANDOM` on Linux, `FILE_FLAG_RANDOM_ACCESS` on Windows), for files on a disc ([drive-speed.md](drive-speed.md)). `size_bytes` with the duration gives the file's data rate.
-- `close_audio_file(id)`.
+- `close_audio_file(id)`. Async, so closing a file on a stuck disc never blocks the main thread.
 - `get_metadata(path) -> [{ key, value, standard }]`: every tag in the file, unfiltered, with the same path checks as `open_audio_file`. `key` is the file's own key (`TIT2`, `TITLE`, `©nam`), `value` is text, a number or a flag (binary values, such as pictures, are replaced by a note of their size), and `standard` is symphonia's format-independent name when it has one (`TrackTitle`, `Artist`, `Album`, `TrackNumber`...). Oldest revision first, so a leading ID3v2 tag comes before a trailing ID3v1 tag. It doesn't decode or open a session. Rust picks nothing; the JS side does.
 - `file-track://localhost/{id}?start={frame}&count={frames}` (`http://file-track.localhost/` on Windows): `start` and `count` are in output frames at 44.1 kHz. `count` defaults to 2 s and is capped at 10 s. The body is headerless little-endian `f32`, stereo interleaved. It is shorter than asked at the end of the file, and empty past it. Header `X-Decode-Errors`: damaged packets skipped in the chunk; `RustFileDecoder` passes a non-zero count to `onDamagedAudio`, and `FilePlayer` shows it as a warning toast. Errors: 400 bad request, 404 unknown id, 500 with a message.
 
@@ -30,6 +30,8 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 - Sample rates other than 44.1 kHz go through `Resampler`. It keeps state between packets and is reset on a seek. A rate that reduces to a ratio with a numerator over 4096 is refused.
 - Each file has its own `Mutex`, so its reads never overlap. Requests are answered on their own threads.
 - A packet that fails to decode is skipped and counted. Any other error ends the read with a 500.
+- A panic while decoding (a malformed file) is caught (`catch_panic`): the file is closed and the read answers 500 "can't decode the file: ...". The app keeps running.
+- `RustFileDecoder` waits at most `openTimeoutMs` (20 s) for `open_audio_file` and `chunkTimeoutMs` (30 s) for each chunk, then throws. A file that opens after the open timed out is closed again.
 
 ## Limits
 

@@ -74,8 +74,12 @@ pub async fn set_drive_speed(device: String, media: OpticalMedia, kb_per_second:
         .map_err(|error| error.to_string())?
 }
 
-/// Lets go of a file opened with `open_audio_file`.
+/// Lets go of a file opened with `open_audio_file`. Async so it runs off the main thread: dropping the last
+/// handle closes the file, and closing a file on a stuck disc can block.
 #[tauri::command]
-pub fn close_audio_file(id: u32, registry: State<'_, FileRegistry>) {
-    registry.close(id);
+pub async fn close_audio_file(id: u32, registry: State<'_, FileRegistry>) -> Result<(), String> {
+    let registry = registry.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || registry.close(id))
+        .await
+        .map_err(|error| error.to_string())
 }

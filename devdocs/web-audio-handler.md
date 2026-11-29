@@ -10,7 +10,7 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 
 ## API
 
-- `new WebAudioHandler({ createContext, fadeSeconds })`: optional. `createContext` makes the `AudioContext`; tests pass a fake. `fadeSeconds` returns the fade length in seconds, read on each pause/resume; default 0 (no fade).
+- `new WebAudioHandler({ createContext, fadeSeconds, resumeTimeoutMs })`: optional. `resumeTimeoutMs` (default 3000) is how long `resume()` waits for the context to start. `createContext` makes the `AudioContext`; tests pass a fake. `fadeSeconds` returns the fade length in seconds, read on each pause/resume; default 0 (no fade).
 - `appendSegment(pcm: ArrayBuffer)`: queues headerless 16-bit, 44.1 kHz, stereo PCM after what is already scheduled.
 - `appendBuffer(buffer: AudioBuffer)`: queues already-decoded 44.1 kHz audio (any channel count) after what is already scheduled. Throws for another sample rate. `appendSegment()` builds a buffer and calls this.
 - `leadSeconds`: audio scheduled but not yet played, on the context clock.
@@ -20,7 +20,7 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `dropAfter(timelineSeconds): boolean`: removes the audio that starts at or after that time and rewinds, so the next `appendSegment()` follows on from the cut. Returns `false`, cutting nothing, if any of that audio has already started.
 - `skipTo(timelineSeconds): boolean`: jumps playback to that time, which must be inside audio still scheduled. Returns `false`, changing nothing, if it isn't (before the earliest segment still held, or past the end).
 - Times for `dropAfter`/`skipTo` are on the timeline: the same clock as `playedSeconds`.
-- `suspend()` / `resume()`: pause and resume the `AudioContext`. Scheduled sources are kept. All sources play through one `GainNode`. With a fade, `suspend()` ramps the gain to 0, waits, then suspends (only if audio is playing; skipped if `resume()` or `stop()` came during the fade). `resume()` ramps the gain from 0 to 1.
+- `suspend()` / `resume()`: pause and resume the `AudioContext`. Scheduled sources are kept. All sources play through one `GainNode`. With a fade, `suspend()` ramps the gain to 0, waits, then suspends (only if audio is playing; skipped if `resume()` or `stop()` came during the fade). `resume()` ramps the gain from 0 to 1 and resolves `true` once the context runs. WebKit can leave `AudioContext.resume()` unsettled while the output is gone, so after `resumeTimeoutMs` (or if it rejects) a context that isn't running counts as an interruption: `onInterruption(true)`, and `resume()` resolves `false`. If the output comes back later, the `running` state change reports `onInterruption(false)`.
 - `stop()`: stops and drops all sources, clears a requested pause and resets the clock.
 - `readWaveform(target)`: fills `target` with output samples (bytes, 128 = silence) from an `AnalyserNode` placed after the gain (`WAVEFORM_SAMPLES` = 2048), delayed by `latencySeconds` so a visualiser matches what is heard (Bluetooth can be 150 to 300 ms late). Silence until that much time has passed. Returns `false` before the first segment. Frozen while suspended. `stop()` and `skipTo()` clear the stored snapshots.
 - `onEnded`: callback set by the owner. Called when no scheduled source is left. The handler is shared by `CDPlayer` and `FilePlayer`; whichever starts a run sets these callbacks.

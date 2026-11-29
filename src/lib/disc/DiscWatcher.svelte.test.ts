@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DiscWatcher } from "./DiscWatcher.svelte";
+import { DiscWatcher, DRIVE_NOT_RESPONDING } from "./DiscWatcher.svelte";
 import type { Toc } from "./types";
 
 const discA: Toc = { tracks: [{ number: 1, first_sector: 0, last_sector: 99, is_audio: true }], leadout_sector: 100 };
@@ -22,6 +22,25 @@ const fakeDrive = (initial: Toc | null) => {
 describe("DiscWatcher", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  it("gives up on a drive that never answers, and checks again next time", async () => {
+    const drive = fakeDrive(discA);
+    let isStuck = true;
+    const watcher = new DiscWatcher({
+      loadToc: () => (isStuck ? new Promise<Toc>(() => {}) : drive.loadToc()),
+      tocTimeoutMs: 1000,
+    });
+
+    const checking = watcher.checkNow();
+    await vi.advanceTimersByTimeAsync(1000);
+    await checking;
+    expect(watcher.checking).toBe(false);
+    expect(watcher.error).toBe(DRIVE_NOT_RESPONDING);
+
+    isStuck = false;
+    await watcher.checkNow();
+    expect(watcher.toc).toEqual(discA);
+  });
 
   it("reports the first disc, then ignores identical reads", async () => {
     const drive = fakeDrive(discA);

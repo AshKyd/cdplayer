@@ -1,6 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import { tocFingerprint } from "./tocFingerprint";
 import type { Toc } from "./types";
+
+const log = createLogger("disc-watcher");
+
+/** The error shown when the drive doesn't answer a check in time. */
+export const DRIVE_NOT_RESPONDING = "the drive is not responding";
 
 interface Options {
   /** Reads the table of contents from the drive. `get_toc` re-opens the drive on every call. */
@@ -11,6 +18,11 @@ interface Options {
   intervalMs?: number;
   /** How long a check must run before `reading` turns on. */
   readingDelayMs?: number;
+  /**
+   * Longest a check may take. Past it the drive counts as empty and the next check tries again, so a stuck
+   * drive can't stop disc detection for good. Above Rust's 45 s reader watchdog, so its error usually arrives first.
+   */
+  tocTimeoutMs?: number;
   /** Called when the disc changes, including the first check and a disc being removed (`null`). */
   onChange?: (toc: Toc | null) => void;
 }
@@ -35,6 +47,7 @@ export class DiscWatcher {
   #isBusy: () => boolean;
   #intervalMs: number;
   #readingDelayMs: number;
+  #tocTimeoutMs: number;
   #readingTimer: ReturnType<typeof setTimeout> | undefined;
   #onChange: (toc: Toc | null) => void;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -46,12 +59,14 @@ export class DiscWatcher {
     isBusy = () => false,
     intervalMs = 3000,
     readingDelayMs = 400,
+    tocTimeoutMs = 50_000,
     onChange = () => {},
   }: Options = {}) {
     this.#loadToc = loadToc;
     this.#isBusy = isBusy;
     this.#intervalMs = intervalMs;
     this.#readingDelayMs = readingDelayMs;
+    this.#tocTimeoutMs = tocTimeoutMs;
     this.#onChange = onChange;
   }
 
@@ -77,9 +92,15 @@ export class DiscWatcher {
     this.checking = true;
     this.#readingTimer = setTimeout(() => (this.reading = true), this.#readingDelayMs);
 
-    const result = await this.#loadToc().then(
+    const result = await withTimeout(this.#loadToc(), { milliseconds: this.#tocTimeoutMs, message: DRIVE_NOT_RESPONDING }).then(
       (toc) => ({ toc, error: "" }),
-      (reason) => ({ toc: null, error: String(reason) }),
+      (reason) => {
+        if (reason instanceof TimeoutError) {
+          log.warn("TOC check timed out", { timeoutMs: this.#tocTimeoutMs });
+          return { toc: null, error: DRIVE_NOT_RESPONDING };
+        }
+        return { toc: null, error: String(reason) };
+      },
     );
     clearTimeout(this.#readingTimer);
     this.checking = false;

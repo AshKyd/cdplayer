@@ -2,12 +2,22 @@ mod commands;
 mod debug_log;
 mod disc;
 mod files;
+mod panic_guard;
 mod protocol;
 mod volumes;
 
 use commands::DiscState;
 use files::FileRegistry;
-use tauri::Manager;
+use panic_guard::catch_panic;
+use tauri::{
+    Manager,
+    http::{Response, StatusCode},
+};
+
+/// The answer to a protocol request whose handler panicked.
+fn internal_error(message: &str) -> Response<Vec<u8>> {
+    protocol::text_response(StatusCode::INTERNAL_SERVER_ERROR, &format!("internal error: {message}"))
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,13 +32,16 @@ pub fn run() {
             app.manage(FileRegistry::default());
             Ok(())
         })
-        // Each request blocks on the drive, so it's answered from its own thread.
+        // Each request blocks on the drive, so it's answered from its own thread. A panic is answered with a
+        // 500; otherwise the request would never be answered and the page's fetch would wait for nothing.
         .register_asynchronous_uri_scheme_protocol("cd-track", |context, request, responder| {
             let disc_state = context.app_handle().state::<DiscState>();
             let disc = disc_state.0.clone();
             std::thread::spawn(move || {
                 let uri = request.uri();
-                responder.respond(protocol::respond(&disc, uri.path(), uri.query()));
+                let response = catch_panic("cd-track", || protocol::respond(&disc, uri.path(), uri.query()))
+                    .unwrap_or_else(|message| internal_error(&message));
+                responder.respond(response);
             });
         })
         // Decoding a chunk takes a moment, so these too are answered from their own threads.
@@ -36,7 +49,9 @@ pub fn run() {
             let registry = context.app_handle().state::<FileRegistry>().inner().clone();
             std::thread::spawn(move || {
                 let uri = request.uri();
-                responder.respond(files::protocol::respond(&registry, uri.path(), uri.query()));
+                let response = catch_panic("file-track", || files::protocol::respond(&registry, uri.path(), uri.query()))
+                    .unwrap_or_else(|message| internal_error(&message));
+                responder.respond(response);
             });
         })
         .invoke_handler(tauri::generate_handler![

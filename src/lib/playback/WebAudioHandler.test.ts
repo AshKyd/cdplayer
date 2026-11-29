@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeAudioContext, silence } from "./FakeAudioContext.testing";
 import { WebAudioHandler } from "./WebAudioHandler";
 
@@ -66,6 +66,22 @@ describe("WebAudioHandler", () => {
   });
 
   describe("interruptions", () => {
+    it("stops waiting for a resume that never settles and reports an interruption", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { context, handler, interruptions } = setup();
+      handler.appendSegment(silence(1));
+      await handler.suspend();
+      context.resumeHangs = true;
+
+      const resuming = handler.resume();
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(await resuming).toBe(false);
+      expect(interruptions).toEqual([true]);
+      vi.useRealTimers();
+    });
+
     it("reports an unrequested stop, tries to resume, and reports recovery", async () => {
       const { context, handler, interruptions } = setup();
       handler.appendSegment(silence(1));

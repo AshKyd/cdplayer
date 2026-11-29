@@ -20,7 +20,7 @@ Rust only talks to the drive. Which speed to ask for, and when, is decided in JS
 - `get_drive_speed(device) -> { media, kb_per_second, verified }`. `device` is `OpticalVolume.device` ([optical-volumes.md](optical-volumes.md)). `media` is `cd`, `dvd` or `bd`.
 - `set_drive_speed(device, media, kb_per_second) -> { media, kb_per_second, verified }`. `65535` asks for the drive's fastest. The result is the speed read back from the drive, which may differ from what was asked.
 - `verified` is false when the drive won't report its speed. `kb_per_second` is then only what was asked for.
-- `new DriveSpeedController({ device, commands })`: `readFast()`, `readSteady({ bytesPerSecond })`, `restore()`.
+- `new DriveSpeedController({ device, commands, commandTimeoutMs })`: `readFast()`, `readSteady({ bytesPerSecond })`, `restore()`.
 - `new DiscDriveSpeed({ commands })`: `setDisc(volume | null)`, `applyPace(pace)`, `isOnDisc(path)`, `restore()`.
 
 ## Behaviour
@@ -30,7 +30,7 @@ Rust only talks to the drive. Which speed to ask for, and when, is decided in JS
 - How a change is checked: after each set, the speed is read back. It took if it is below the full speed and at least what the file needs. An unchanged speed means the drive ignored it. A speed below what is needed means the drive rounded down too far. Either way the next rung is tried.
 - The speed found is kept for the disc and reused for later files. If no rung takes, the drive stays at full speed and the search isn't repeated.
 - Calls run one at a time, in order. Asking for the mode already set does nothing, since each change makes the drive re-spin.
-- If the drive can't be asked (unsupported, disc gone), the controller turns itself off.
+- If the drive can't be asked (unsupported, disc gone), the controller turns itself off. A call that doesn't answer within `commandTimeoutMs` (15 s) counts as that too, so the queue never waits behind a stuck ioctl.
 - The page calls `setDisc(null)` before clearing an ejected disc's playlist, and `restore()` on `beforeunload`.
 - Files on the loaded disc are opened with read-ahead off ([file-decoder.md](file-decoder.md)), so the player's 2 s reads reach the drive instead of one large read-ahead.
 - macOS: `DKIOC{CD,DVD,BD}{GET,SET}SPEED` on `/dev/rdiskN`. They work while the disc is mounted and need no special rights. Only the ioctl for the inserted media works, which is how the media is found.

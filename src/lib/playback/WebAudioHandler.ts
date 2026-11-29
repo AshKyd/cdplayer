@@ -1,3 +1,5 @@
+import { withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import { int16InterleavedToChannels } from "./pcm";
 
 /** CD sample rate. The context is created at this rate so the browser never resamples chunk by chunk. */
@@ -14,7 +16,11 @@ interface Options {
   createContext?: () => AudioContext;
   /** Length in seconds of the fade when pausing and resuming, read each time. 0 is no fade (the default; the players pass 0.1). */
   fadeSeconds?: () => number;
+  /** Longest `resume()` waits for the context to start before treating it as an interruption. */
+  resumeTimeoutMs?: number;
 }
+
+const log = createLogger("web-audio");
 
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -53,6 +59,7 @@ export class WebAudioHandler {
 
   #createContext: () => AudioContext;
   #fadeSeconds: () => number;
+  #resumeTimeoutMs: number;
   #context: AudioContext | null = null;
   /** Every segment plays through this, so a pause or resume can fade the whole output. */
   #gain: GainNode | null = null;
@@ -74,9 +81,11 @@ export class WebAudioHandler {
   constructor({
     createContext = () => new AudioContext({ sampleRate: SAMPLE_RATE }),
     fadeSeconds = () => 0,
+    resumeTimeoutMs = 3000,
   }: Options = {}) {
     this.#createContext = createContext;
     this.#fadeSeconds = fadeSeconds;
+    this.#resumeTimeoutMs = resumeTimeoutMs;
   }
 
   #getContext(): AudioContext {
@@ -280,17 +289,39 @@ export class WebAudioHandler {
     await context.suspend();
   }
 
-  /** Resumes, fading in from silence so the audio doesn't start with a click. */
-  resume(): Promise<void> {
+  /**
+   * Resumes, fading in from silence so the audio doesn't start with a click. Resolves `true` once the context
+   * runs. WebKit can leave `AudioContext.resume()` unsettled while the output is gone (device removed, Bluetooth
+   * dropped), so it waits at most `resumeTimeoutMs`; if the context still isn't running then, that is an
+   * interruption (`onInterruption(true)`) and it resolves `false`. The context starts by itself later if the
+   * output comes back, which reports `onInterruption(false)`.
+   */
+  async resume(): Promise<boolean> {
     this.#suspendRequested = false;
     this.#fadeToken++;
     const context = this.#context;
-    if (!context) return Promise.resolve();
+    if (!context) return true;
 
     // The clock is frozen while suspended, so the ramp set now starts when the context does.
     const startGain = context.state === "suspended" ? 0 : (this.#gain?.gain.value ?? 1);
     this.#rampGain(context, 1, this.#fadeSeconds(), startGain);
-    return context.resume();
+    const error = await withTimeout(context.resume(), {
+      milliseconds: this.#resumeTimeoutMs,
+      message: "the audio output did not start",
+    }).then(
+      () => null,
+      (reason: unknown) => String(reason),
+    );
+    if (!error && context.state === "running") return true;
+    // Paused or stopped again while waiting: nothing to report.
+    if (this.#suspendRequested) return false;
+
+    log.warn("Audio output did not resume", { error, state: context.state, timeoutMs: this.#resumeTimeoutMs });
+    if (!this.#interrupted) {
+      this.#interrupted = true;
+      this.onInterruption(true);
+    }
+    return false;
   }
 
   /** Silences and drops everything scheduled, and resets the clock for the next `appendSegment`. */

@@ -1,3 +1,4 @@
+import { withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
 import {
   MAX_DRIVE_SPEED,
@@ -12,6 +13,8 @@ interface Options {
   device: string;
   /** Talks to the drive. The page passes `tauriDriveSpeedCommands`; tests pass a fake drive. */
   commands: DriveSpeedCommands;
+  /** Longest one drive call may take. */
+  commandTimeoutMs?: number;
 }
 
 /**
@@ -68,7 +71,10 @@ export class DriveSpeedController {
   /** True when no rung of the ladder was accepted, so the search isn't repeated for every file. */
   #hasNoSteadySpeed = false;
 
-  constructor({ device, commands }: Options) {
+  #commandTimeoutMs: number;
+
+  constructor({ device, commands, commandTimeoutMs = 15_000 }: Options) {
+    this.#commandTimeoutMs = commandTimeoutMs;
     this.#device = device;
     this.#commands = commands;
   }
@@ -127,18 +133,28 @@ export class DriveSpeedController {
     return this.#queue;
   }
 
+  /**
+   * Waits for one drive call at most `#commandTimeoutMs`. A call that doesn't answer throws, which turns control
+   * off for this disc (`#enqueue`), so the queue moves on instead of waiting behind it for good.
+   */
+  #inTime<T>(call: Promise<T>): Promise<T> {
+    return withTimeout(call, { milliseconds: this.#commandTimeoutMs, message: "the drive didn't answer a speed request" });
+  }
+
   async #mediaInDrive(): Promise<OpticalMedia> {
-    this.#media ??= (await this.#commands.getSpeed(this.#device)).media;
+    this.#media ??= (await this.#inTime(this.#commands.getSpeed(this.#device))).media;
     return this.#media;
   }
 
   async #set(kbPerSecond: number): Promise<DriveSpeed> {
     const media = await this.#mediaInDrive();
-    const speed = await this.#commands.setSpeed({
-      device: this.#device,
-      media,
-      kbPerSecond,
-    });
+    const speed = await this.#inTime(
+      this.#commands.setSpeed({
+        device: this.#device,
+        media,
+        kbPerSecond,
+      }),
+    );
     log.debug("Drive speed set", {
       device: this.#device,
       asked: kbPerSecond,

@@ -145,3 +145,48 @@ describe("openRustFileDecoder", () => {
     expect(commands.at(-1)).toEqual({ command: "close_audio_file", args: { id: 7 } });
   });
 });
+
+describe("openRustFileDecoder with a disc that stops answering", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("AudioBuffer", FakeAudioBuffer);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("fails a chunk read that never answers", async () => {
+    const decoder = await openRustFileDecoder("/Volumes/MP3S/a.mp3", {
+      invokeCommand: async () => ({ id: 3, duration_seconds: 10, size_bytes: 1000 }) as never,
+      fetchChunk: () => new Promise<Response>(() => {}),
+      baseUrl: "file-track://localhost/",
+      chunkTimeoutMs: 1000,
+    });
+
+    const reading = expect(decoder.read()).rejects.toThrow("reading the file took too long");
+    await vi.advanceTimersByTimeAsync(1000);
+    await reading;
+  });
+
+  it("fails an open that never answers, and closes the file if it opens later", async () => {
+    let finishOpening = (_opened: unknown) => {};
+    const commands: string[] = [];
+    const invokeCommand = (command: string) => {
+      commands.push(command);
+      if (command !== "open_audio_file") return Promise.resolve() as never;
+      return new Promise((resolve) => (finishOpening = resolve)) as never;
+    };
+
+    const opening = expect(
+      openRustFileDecoder("/Volumes/MP3S/a.mp3", { invokeCommand, baseUrl: "file-track://localhost/", openTimeoutMs: 1000 }),
+    ).rejects.toThrow("opening the file took too long");
+    await vi.advanceTimersByTimeAsync(1000);
+    await opening;
+
+    finishOpening({ id: 4, duration_seconds: 10, size_bytes: 1000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands).toEqual(["open_audio_file", "close_audio_file"]);
+  });
+});

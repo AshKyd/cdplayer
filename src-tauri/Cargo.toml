@@ -46,5 +46,6 @@ windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Securit
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# No `panic = "abort"`: panics unwind, so `panic_guard::catch_panic` can turn one bad file or drive reply into
+# an error instead of closing the app (`devdocs/hang-protection.md`).
 strip = true

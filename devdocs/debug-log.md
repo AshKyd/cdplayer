@@ -27,7 +27,8 @@ Tauri's app log dir:
 - Every `console.debug/log/info/warn/error` call in a window still prints, and is also written to the file (`log` as info). Values are joined as text; an `Error` keeps its stack.
 - `createLogger(scope)` prints `[scope] {"message":…,…details}`, so lines can be searched by scope.
 - Uncaught errors (`error`) and unhandled promise rejections (`unhandledrejection`) are logged at error level with their stack.
-- A Rust panic is logged with its backtrace before the app aborts (release builds use `panic = "abort"`).
+- A Rust panic is logged with its backtrace. Panics unwind: in the reader thread and the protocol handlers `catch_panic` turns one into an error and logs `[scope] recovered from a panic: ...`, and the app keeps running. A panic in another background thread ends only that thread; one on the main thread still ends the app.
+- Every time limit that runs out is logged at warn, for example `[cd-player] Chunk read timed out`, `[disc-watcher] TOC check timed out`, `[web-audio] Audio output did not resume`, `[cd-reader] watchdog: ...` (error). See [hang-protection.md](hang-protection.md).
 - Past 5 MB in one launch the file starts again, as a safety cap.
 - Outside Tauri (Storybook, tests) nothing is forwarded.
 

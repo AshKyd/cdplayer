@@ -1,3 +1,5 @@
+import { withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import { listAudioFiles } from "./listAudioFiles";
 import type { OpticalVolume } from "./types";
 import { VolumeWatcher } from "./VolumeWatcher.svelte";
@@ -15,7 +17,11 @@ interface Options {
   onFiles: (paths: string[], volume: OpticalVolume) => void;
   /** Called when the disc whose files were loaded is ejected. */
   onRemoved: (volume: OpticalVolume) => void;
+  /** Longest finding a disc's files may take. */
+  listFilesTimeoutMs?: number;
 }
+
+const log = createLogger("volume-files");
 
 /**
  * Plays data and MP3 CDs: when one is mounted (and `canLoad` allows), its files go to `onFiles`; when it is
@@ -34,7 +40,18 @@ export class VolumeFilesLoader {
   /** Discs already tried, so each is loaded once per insertion, however many checks see it. */
   #handledMountPaths = new Set<string>();
 
-  constructor({ loadVolumes, intervalMs, listFiles = listAudioFiles, canLoad = () => true, onFiles, onRemoved }: Options) {
+  #listFilesTimeoutMs: number;
+
+  constructor({
+    loadVolumes,
+    intervalMs,
+    listFiles = listAudioFiles,
+    canLoad = () => true,
+    onFiles,
+    onRemoved,
+    listFilesTimeoutMs = 20_000,
+  }: Options) {
+    this.#listFilesTimeoutMs = listFilesTimeoutMs;
     this.#listFiles = listFiles;
     this.#canLoad = canLoad;
     this.#onFiles = onFiles;
@@ -68,7 +85,14 @@ export class VolumeFilesLoader {
     if (!fresh || !this.#canLoad()) return;
     this.#handledMountPaths.add(fresh.mount_path);
 
-    const paths = await this.#listFiles(fresh.mount_path).catch(() => []);
+    // A disc whose folders can't be listed in time is left alone, as one with no audio files is.
+    const paths = await withTimeout(this.#listFiles(fresh.mount_path), {
+      milliseconds: this.#listFilesTimeoutMs,
+      message: "listing the disc's files took too long",
+    }).catch((reason: unknown) => {
+      log.warn("Disc files not listed", { mountPath: fresh.mount_path, error: String(reason) });
+      return [];
+    });
     if (paths.length === 0) return;
     this.loaded = fresh;
     this.#onFiles(paths, fresh);

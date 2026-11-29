@@ -3,6 +3,7 @@
 //! stereo interleaved, and shorter than asked (or empty) at the end of the file.
 
 use super::{FileRegistry, session::OUTPUT_RATE};
+use crate::panic_guard::catch_panic;
 use tauri::http::{Response, StatusCode};
 
 /// Response header with the number of damaged packets that were skipped in the chunk.
@@ -58,10 +59,18 @@ pub fn respond(registry: &FileRegistry, path: &str, query: Option<&str>) -> Resp
         return text_response(StatusCode::NOT_FOUND, "no such open file");
     };
 
-    // One request at a time per file, since each read carries on from the last.
-    let chunk = match session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).read(request.start_frame, request.frame_count) {
-        Ok(chunk) => chunk,
-        Err(message) => return text_response(StatusCode::INTERNAL_SERVER_ERROR, &message),
+    // One request at a time per file, since each read carries on from the last. A panic while decoding (a
+    // malformed file) may leave the decoder half-changed, so the file is closed; the frontend skips it.
+    let read = catch_panic("file-track", || {
+        session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).read(request.start_frame, request.frame_count)
+    });
+    let chunk = match read {
+        Ok(Ok(chunk)) => chunk,
+        Ok(Err(message)) => return text_response(StatusCode::INTERNAL_SERVER_ERROR, &message),
+        Err(message) => {
+            registry.close(request.id);
+            return text_response(StatusCode::INTERNAL_SERVER_ERROR, &format!("can't decode the file: {message}"));
+        }
     };
 
     let body: Vec<u8> = chunk.frames.iter().flat_map(|sample| sample.to_le_bytes()).collect();

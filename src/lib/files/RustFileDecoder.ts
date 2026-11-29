@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import { customProtocolBaseUrl } from "$lib/disc/cdTrackUrl";
 import type { FileDecoder } from "./FileDecoder";
 
@@ -21,7 +23,13 @@ interface Options {
   baseUrl?: string;
   /** False for files on a disc: Rust turns off the OS's read-ahead, so the drive gets steady small reads. */
   readAhead?: boolean;
+  /** Longest opening the file may take. A stuck disc otherwise leaves the player loading for good. */
+  openTimeoutMs?: number;
+  /** Longest one chunk read may take. Past it the read fails and the player skips the file. */
+  chunkTimeoutMs?: number;
 }
+
+const log = createLogger("file-decoder");
 
 /** Splits headerless interleaved stereo `f32` bytes into a left and a right channel. */
 export const splitStereoChunk = (body: ArrayBuffer): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] => {
@@ -47,13 +55,30 @@ export const openRustFileDecoder = async (
     fetchChunk = (url) => fetch(url),
     baseUrl = customProtocolBaseUrl("file-track"),
     readAhead = true,
+    openTimeoutMs = 20_000,
+    chunkTimeoutMs = 30_000,
   }: Options = {},
 ): Promise<FileDecoder> => {
-  const { id, duration_seconds, size_bytes } = await invokeCommand<{
-    id: number;
-    duration_seconds: number;
-    size_bytes: number;
-  }>("open_audio_file", { path, readAhead });
+  /** Waits for `promise` at most `milliseconds`, logging a timeout. */
+  const inTime = <T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> =>
+    withTimeout(promise, { milliseconds, message }).catch((reason: unknown) => {
+      if (reason instanceof TimeoutError) log.warn(message, { path, timeoutMs: milliseconds });
+      throw reason;
+    });
+
+  const opening = invokeCommand<{ id: number; duration_seconds: number; size_bytes: number }>("open_audio_file", {
+    path,
+    readAhead,
+  });
+  // An open that finishes after giving up is closed again, so Rust doesn't keep the file.
+  const { id, duration_seconds, size_bytes } = await inTime(opening, openTimeoutMs, "opening the file took too long").catch(
+    (reason: unknown) => {
+      if (reason instanceof TimeoutError) {
+        void opening.then(({ id }) => invokeCommand("close_audio_file", { id })).catch(() => {});
+      }
+      throw reason;
+    },
+  );
   /** The output frame the next read starts at. Rust carries on cheaply when it is where the last read ended. */
   let nextFrame = 0;
 
@@ -61,8 +86,14 @@ export const openRustFileDecoder = async (
     durationSeconds: duration_seconds,
     sizeBytes: size_bytes,
     read: async () => {
-      const response = await fetchChunk(`${baseUrl}${id}?start=${nextFrame}&count=${CHUNK_FRAMES}`);
-      const body = await response.arrayBuffer();
+      const { response, body } = await inTime(
+        fetchChunk(`${baseUrl}${id}?start=${nextFrame}&count=${CHUNK_FRAMES}`).then(async (response) => ({
+          response,
+          body: await response.arrayBuffer(),
+        })),
+        chunkTimeoutMs,
+        "reading the file took too long",
+      );
       if (!response.ok) throw new Error(`${response.status}: ${new TextDecoder().decode(body)}`);
 
       const damagedPackets = Number(response.headers.get(DECODE_ERRORS_HEADER)) || 0;

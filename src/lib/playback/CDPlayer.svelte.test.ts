@@ -1043,3 +1043,68 @@ describe("CDPlayer", () => {
     });
   });
 });
+
+describe("CDPlayer when something stops answering", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => setTimeout(callback, 16));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops with an error when the drive never answers a chunk read, and can check the drive again", async () => {
+    const { player, disc, ready } = setup();
+    await ready();
+
+    void player.play(track);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(player.status).toBe("ready");
+    expect(player.error).toContain("the drive is not responding");
+
+    // The timed-out read no longer counts as busy, so the watcher can see the disc has gone.
+    disc.toc = null;
+    await player.checkDisc();
+    expect(player.status).toBe("noDisc");
+  });
+
+  it("stays paused and interrupted when the audio output won't start, and carries on once it does", async () => {
+    const { player, context, deliverChunk, ready } = setup();
+    await ready();
+    void player.play(track);
+    await deliverChunk();
+    await player.pause();
+
+    context.resumeHangs = true;
+    const resuming = player.resume();
+    await vi.advanceTimersByTimeAsync(3000);
+    await resuming;
+
+    expect(player.status).toBe("paused");
+    expect(player.interrupted).toBe(true);
+
+    // The output comes back by itself.
+    context.resumeHangs = false;
+    context.setState("running");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.status).toBe("playing");
+    expect(player.interrupted).toBe(false);
+    player.stop();
+  });
+
+  it("makes the disc playable when the metadata lookup never finishes", async () => {
+    const { player, lookups, ready } = setup();
+    lookups.loadMetadata = () => new Promise<DiscMetadata>(() => {});
+    await ready();
+    expect(player.status).toBe("loadingMetadata");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(player.status).toBe("ready");
+    expect(player.metadata).toBeNull();
+    expect(player.metadataError).toBe("the lookup took too long");
+  });
+});

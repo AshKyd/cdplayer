@@ -178,3 +178,27 @@ describe("DriveSpeedController", () => {
     expect(drive.requests).toEqual([]);
   });
 });
+
+describe("DriveSpeedController with a drive that stops answering", () => {
+  it("turns control off after a call times out, so later requests don't wait behind it", async () => {
+    vi.useFakeTimers();
+    const setCalls: number[] = [];
+    const commands: DriveSpeedCommands = {
+      getSpeed: async () => ({ media: "cd", kbPerSecond: 7056, verified: true }),
+      setSpeed: ({ kbPerSecond }) => {
+        setCalls.push(kbPerSecond);
+        return new Promise<DriveSpeed>(() => {});
+      },
+    };
+    const controller = new DriveSpeedController({ device: "/dev/disk4", commands, commandTimeoutMs: 1000 });
+
+    const fast = controller.readFast();
+    await vi.advanceTimersByTimeAsync(1000);
+    await fast;
+
+    // Dropped straight away instead of queueing behind the stuck call.
+    await controller.restore();
+    expect(setCalls).toEqual([MAX_DRIVE_SPEED]);
+    vi.useRealTimers();
+  });
+});

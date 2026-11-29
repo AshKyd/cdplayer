@@ -13,8 +13,8 @@ Plays data and MP3 CDs: notices a mounted disc, works out which files to play an
 
 ## API
 
-- `new VolumeWatcher({ loadVolumes, intervalMs, onChange })`: all optional. `start()`, `stop()`, `checkNow()`. `onChange(volumes)` runs when the set of mount paths changes, including the first check; `checkNow()` waits for it.
-- `new VolumeFilesLoader({ loadVolumes, intervalMs, listFiles, canLoad, onFiles, onRemoved })`: `onFiles(paths, volume)` and `onRemoved(volume)` are required. `loaded` (`$state`) is the disc whose files were handed over and is still mounted.
+- `new VolumeWatcher({ loadVolumes, intervalMs, onChange, listTimeoutMs })`: all optional. `listTimeoutMs` defaults to 10 s. `start()`, `stop()`, `checkNow()`. `onChange(volumes)` runs when the set of mount paths changes, including the first check; `checkNow()` waits for it.
+- `new VolumeFilesLoader({ loadVolumes, intervalMs, listFiles, canLoad, onFiles, onRemoved, listFilesTimeoutMs })`: `listFilesTimeoutMs` defaults to 20 s. `onFiles(paths, volume)` and `onRemoved(volume)` are required. `loaded` (`$state`) is the disc whose files were handed over and is still mounted.
 - `listAudioFiles(mountPath)`: the paths to play, in order.
 
 ## Behaviour
@@ -27,7 +27,8 @@ Plays data and MP3 CDs: notices a mounted disc, works out which files to play an
   2. Otherwise every audio file on the disc, found by walking all folders, sorted by path (folder by folder, case-insensitive, digits as numbers, so `2.mp3` is before `10.mp3`).
 - Playlist entries: relative to the playlist's folder; `\` counts as `/`; URLs are dropped; entries outside the disc, without an audio extension (`isAudioPath`) or that don't exist are dropped. M3U/M3U8 ignore `#` lines. PLS is ordered by `FileN`. Text is UTF-8, else Windows-1252.
 - Hidden files (names starting with `.`, which includes macOS `._` copies) are skipped. Symlinks are not followed.
-- A disc that can't be read lists no files and is not loaded.
+- A disc that can't be read lists no files and is not loaded. So does one whose files take longer than `listFilesTimeoutMs` to list.
+- A failed listing counts as no discs, so an eject is still noticed. A listing that takes longer than `listTimeoutMs` is skipped instead and the last list kept, since counting it as "no discs" would drop a playing disc's playlist. The next check runs as usual.
 
 ## Limits
 

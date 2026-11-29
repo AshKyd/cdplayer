@@ -1,3 +1,4 @@
+import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
 import { cdTrackBaseUrl } from "$lib/disc/cdTrackUrl";
 import { DiscWatcher } from "$lib/disc/DiscWatcher.svelte";
@@ -48,6 +49,13 @@ interface Options {
   onDiscChange?: (toc: Toc | null) => void;
   /** Keeps the queue and position between runs; defaults to `localStorage`, shared with `FilePlayer`. Tests pass `memoryResumeStore()`. */
   resumeStore?: ResumeStore;
+  /**
+   * Longest one chunk read may take before playback stops with an error. Above Rust's 45 s reader watchdog, so
+   * Rust's own error usually arrives first; this catches a request Rust never answers at all.
+   */
+  chunkTimeoutMs?: number;
+  /** Longest the metadata lookup may take; past it the disc plays with "Track N" titles. */
+  metadataTimeoutMs?: number;
 }
 
 /** Save the resume point at most this often while playing (and whenever the track changes). */
@@ -146,8 +154,13 @@ export class CDPlayer {
   #fetchIndex = 0;
   /** True while the fetch loop has tracks left to read. */
   #fetching = false;
-  /** True while a chunk is being read from the drive; the watcher must not re-open the drive then. */
-  #isReadingChunk = false;
+  /**
+   * Chunk reads being waited for; the watcher must not re-open the drive while any are. A count, not a flag: a
+   * cancelled run's read can still be finishing when the next run's read starts, and must not clear it.
+   */
+  #chunkReadsInFlight = 0;
+  #chunkTimeoutMs: number;
+  #metadataTimeoutMs: number;
   /** Set by `resume()`: the next chunk is read even though the buffer is full, to wake the drive. */
   #wakeRead = false;
   /** Cuts short the fetch loop's current sleep. `null` when it isn't sleeping. */
@@ -178,7 +191,11 @@ export class CDPlayer {
     onBeforePlay = () => {},
     onDiscChange = () => {},
     resumeStore = localStorageResumeStore(),
+    chunkTimeoutMs = 60_000,
+    metadataTimeoutMs = 60_000,
   }: Options = {}) {
+    this.#chunkTimeoutMs = chunkTimeoutMs;
+    this.#metadataTimeoutMs = metadataTimeoutMs;
     this.#resumeStore = resumeStore;
     this.#handler = handler;
     this.#onBeforePlay = onBeforePlay;
@@ -195,7 +212,7 @@ export class CDPlayer {
     this.#watcher = new DiscWatcher({
       loadToc,
       intervalMs: discCheckIntervalMs,
-      isBusy: () => this.#isReadingChunk || (isPlaybackActive(this.status) && this.status !== "paused"),
+      isBusy: () => this.#chunkReadsInFlight > 0 || (isPlaybackActive(this.status) && this.status !== "paused"),
       onChange: (toc) => this.#handleDiscChange(toc),
     });
 
@@ -406,7 +423,16 @@ export class CDPlayer {
       this.#openGateIfReady();
       return;
     }
-    await this.#handler.resume();
+    const isRunning = await this.#handler.resume();
+    // Something else (a new run, a stop) took over while waiting for the output.
+    if (this.status !== "paused") return;
+    // The output didn't start: stay paused with the "interrupted" notice. If the output comes back by
+    // itself, `#handleInterruption(false)` carries on from here.
+    if (!isRunning) {
+      this.interrupted = true;
+      this.#pausedByInterruption = true;
+      return;
+    }
     this.#dispatch({ type: "resume", to: this.#statusAfterPause() });
     this.#wakeDrive();
   }
@@ -484,9 +510,18 @@ export class CDPlayer {
       this.#resumeOrAutoplay();
       return;
     }
-    const result = await this.#loadMetadata(toc).then(
+    // The disc can't be played until this settles, so it may not wait forever.
+    const lookup = this.#loadMetadata(toc);
+    const result = await withTimeout(lookup, {
+      milliseconds: this.#metadataTimeoutMs,
+      message: "the lookup took too long",
+    }).then(
       (metadata) => ({ metadata, error: "" }),
-      (reason) => ({ metadata: null, error: reason instanceof Error ? reason.message : String(reason) }),
+      (reason) => {
+        // A lookup that finishes after giving up has a cover nothing will show.
+        if (reason instanceof TimeoutError) void lookup.then(revokeCoverUrl, () => {});
+        return { metadata: null, error: reason instanceof Error ? reason.message : String(reason) };
+      },
     );
     if (token !== this.#discToken) {
       // The disc changed while looking up, so nothing will ever show this cover.
@@ -670,6 +705,21 @@ export class CDPlayer {
     this.#openGateIfReady();
   }
 
+  /**
+   * Fetches one chunk and its body, waiting at most `#chunkTimeoutMs`. A timeout throws, which `#pump` turns into
+   * "Playback stopped" and a fresh look at the drive.
+   */
+  #readChunk(url: string): Promise<{ response: Response; body: ArrayBuffer }> {
+    this.#chunkReadsInFlight++;
+    const read = this.#fetchChunk(url).then(async (response) => ({ response, body: await response.arrayBuffer() }));
+    return withTimeout(read, { milliseconds: this.#chunkTimeoutMs, message: "the drive is not responding" })
+      .catch((reason: unknown) => {
+        if (reason instanceof TimeoutError) log.warn("Chunk read timed out", { url, timeoutMs: this.#chunkTimeoutMs });
+        throw reason;
+      })
+      .finally(() => this.#chunkReadsInFlight--);
+  }
+
   /** Reads one track's chunks and schedules them, topping the lead up to `TARGET_LEAD_SECONDS`. */
   async #fetchTrack(track: Track, startSector: number, isCancelled: () => boolean): Promise<void> {
     const totalSectors = trackSectorCount(track);
@@ -686,10 +736,7 @@ export class CDPlayer {
       this.#wakeRead = false;
 
       const sectorCount = nextChunkSectorCount(track, cursorSector, isFirstChunk);
-      this.#isReadingChunk = true;
-      const { response, body } = await this.#fetchChunk(chunkUrl(this.#baseUrl, track.number, cursorSector, sectorCount))
-        .then(async (response) => ({ response, body: await response.arrayBuffer() }))
-        .finally(() => (this.#isReadingChunk = false));
+      const { response, body } = await this.#readChunk(chunkUrl(this.#baseUrl, track.number, cursorSector, sectorCount));
       if (isCancelled()) return;
       if (!response.ok) throw new Error(`${response.status}: ${new TextDecoder().decode(body)}`);
 

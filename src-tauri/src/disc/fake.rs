@@ -1,9 +1,12 @@
 //! In-memory disc and drive for tests, so the reader thread and protocol can be exercised without a drive.
 
 use super::{ReadOutcome, SECTOR_BYTES, SectorSource, Toc, Track, read_salvaging};
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 /// A disc whose sectors in `bad_sectors` can't be read. Like the real crate after its retries,
@@ -44,8 +47,8 @@ impl FakeDisc {
 }
 
 impl SectorSource for FakeDisc {
-    fn read_sectors(&self, start_sector: i32, sector_count: u32) -> Result<ReadOutcome, String> {
-        read_salvaging(start_sector, sector_count, &mut |start, count| {
+    fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String> {
+        read_salvaging(start_sector, sector_count, deadline, &mut |start, count| {
             let sectors = start..start + count as i32;
             if sectors.clone().any(|sector| self.bad_sectors.contains(&sector)) {
                 return Err("read error".to_string());
@@ -55,12 +58,22 @@ impl SectorSource for FakeDisc {
     }
 }
 
+/// How the drive misbehaves, shared by the drive and every session opened on it.
+#[derive(Default)]
+struct Faults {
+    /// Each read blocks this long first, like a drive that has stopped answering.
+    stall: Mutex<Duration>,
+    /// Each read panics, like a bug in the drive code.
+    panics: AtomicBool,
+}
+
 /// A drive with a tray: a disc can be inserted, swapped or ejected, and the number of times it is
 /// currently open is counted, so tests can check the drive is released when idle.
 #[derive(Clone)]
 pub struct FakeDrive {
     tray: Arc<Mutex<Option<(Toc, Vec<i32>)>>>,
     open_sessions: Arc<AtomicUsize>,
+    faults: Arc<Faults>,
 }
 
 impl FakeDrive {
@@ -72,7 +85,11 @@ impl FakeDrive {
     }
 
     pub fn empty() -> Self {
-        Self { tray: Arc::new(Mutex::new(None)), open_sessions: Arc::new(AtomicUsize::new(0)) }
+        Self {
+            tray: Arc::new(Mutex::new(None)),
+            open_sessions: Arc::new(AtomicUsize::new(0)),
+            faults: Arc::new(Faults::default()),
+        }
     }
 
     pub fn insert(&self, toc: Toc, bad_sectors: Vec<i32>) {
@@ -81,6 +98,16 @@ impl FakeDrive {
 
     pub fn eject(&self) {
         *self.tray.lock().unwrap() = None;
+    }
+
+    /// Makes every read block for `stall` before answering. `Duration::ZERO` puts it right.
+    pub fn stall_reads(&self, stall: Duration) {
+        *self.faults.stall.lock().unwrap() = stall;
+    }
+
+    /// Makes every read panic (or stop panicking).
+    pub fn panic_on_reads(&self, panics: bool) {
+        self.faults.panics.store(panics, Ordering::SeqCst);
     }
 
     /// How many opened sources are alive right now.
@@ -92,7 +119,12 @@ impl FakeDrive {
     pub fn open(&self) -> Result<(DriveSession, Toc), String> {
         let (toc, bad_sectors) = self.tray.lock().unwrap().clone().ok_or_else(|| "no disc".to_string())?;
         self.open_sessions.fetch_add(1, Ordering::SeqCst);
-        Ok((DriveSession { disc: FakeDisc::new(bad_sectors), open_sessions: Arc::clone(&self.open_sessions) }, toc))
+        let session = DriveSession {
+            disc: FakeDisc::new(bad_sectors),
+            open_sessions: Arc::clone(&self.open_sessions),
+            faults: Arc::clone(&self.faults),
+        };
+        Ok((session, toc))
     }
 }
 
@@ -100,11 +132,19 @@ impl FakeDrive {
 pub struct DriveSession {
     disc: FakeDisc,
     open_sessions: Arc<AtomicUsize>,
+    faults: Arc<Faults>,
 }
 
 impl SectorSource for DriveSession {
-    fn read_sectors(&self, start_sector: i32, sector_count: u32) -> Result<ReadOutcome, String> {
-        self.disc.read_sectors(start_sector, sector_count)
+    fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String> {
+        let stall = *self.faults.stall.lock().unwrap();
+        if !stall.is_zero() {
+            std::thread::sleep(stall);
+        }
+        if self.faults.panics.load(Ordering::SeqCst) {
+            panic!("fake drive panicked");
+        }
+        self.disc.read_sectors(start_sector, sector_count, deadline)
     }
 }
 

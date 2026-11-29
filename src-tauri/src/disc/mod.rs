@@ -9,7 +9,7 @@ pub mod reader;
 
 use cd_da_reader::{CdReader, ReadOptions, ReadSpeed};
 use serde::Serialize;
-use std::fmt::Debug;
+use std::{fmt::Debug, time::Instant};
 
 /// CD-DA sectors per second of audio.
 pub const SECTORS_PER_SECOND: u32 = 75;
@@ -85,14 +85,15 @@ impl Disc {
 /// Where the reader thread gets sectors from: the real `Disc`, or a fake in tests.
 pub trait SectorSource {
     /// Reads `sector_count` raw 16-bit/44.1kHz stereo PCM sectors (2352 bytes each), blocking.
-    fn read_sectors(&self, start_sector: i32, sector_count: u32) -> Result<ReadOutcome, String>;
+    /// Gives up once `deadline` has passed, rather than retrying a failing disc for minutes.
+    fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String>;
 }
 
 impl SectorSource for Disc {
     /// The crate already retries each read (4 attempts, shrinking the request); sectors that still
     /// fail are replaced with silence, see `read_salvaging`.
-    fn read_sectors(&self, start_sector: i32, sector_count: u32) -> Result<ReadOutcome, String> {
-        read_salvaging(start_sector, sector_count, &mut |start, count| {
+    fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String> {
+        read_salvaging(start_sector, sector_count, deadline, &mut |start, count| {
             self.reader
                 .read_sector_range(start as u32, count, &self.read_options)
                 .map_err(describe)
@@ -113,21 +114,30 @@ const MAX_UNREADABLE_SECTORS_PER_READ: u32 = 32;
 
 pub const SECTOR_BYTES: usize = 2352;
 
+/// The error once a read has used up its time. The frontend shows it as is.
+pub const DRIVE_NOT_RESPONDING: &str = "the drive is not responding";
+
 /// Reads a range with `read_range`; if it fails, splits it in half and retries each half, down to single
 /// sectors. A single sector that still fails becomes silence, so one scratch costs a few milliseconds of
 /// audio instead of ending playback. Splitting keeps the number of failing reads to about
 /// `log2(range) * bad sectors` rather than one per sector.
 ///
-/// Returns an error when every sector failed or more than `MAX_UNREADABLE_SECTORS_PER_READ` did.
+/// Each failed call can take the drive's whole timeout (up to 30 s per attempt, 4 attempts in the crate), so
+/// splitting stops once `deadline` has passed: a disc that bad would otherwise hold the reader for minutes.
+///
+/// Returns an error when every sector failed, more than `MAX_UNREADABLE_SECTORS_PER_READ` did, or the
+/// deadline passed while sectors were still failing.
 fn read_salvaging(
     start_sector: i32,
     sector_count: u32,
+    deadline: Instant,
     read_range: &mut dyn FnMut(i32, u32) -> Result<Vec<u8>, String>,
 ) -> Result<ReadOutcome, String> {
     struct Salvage {
         pcm: Vec<u8>,
         unreadable_sectors: u32,
         last_error: String,
+        deadline: Instant,
     }
 
     fn fill(
@@ -136,7 +146,15 @@ fn read_salvaging(
         sector_count: u32,
         read_range: &mut dyn FnMut(i32, u32) -> Result<Vec<u8>, String>,
     ) -> Result<(), String> {
-        match read_range(start_sector, sector_count) {
+        let result = read_range(start_sector, sector_count);
+        if result.is_err() && Instant::now() >= salvage.deadline {
+            log::warn!(
+                "[cd-reader] read of {sector_count} sectors at {start_sector} gave up: out of time after {} unreadable sectors",
+                salvage.unreadable_sectors
+            );
+            return Err(DRIVE_NOT_RESPONDING.to_string());
+        }
+        match result {
             Ok(pcm) => salvage.pcm.extend(pcm),
             Err(message) if sector_count == 1 => {
                 salvage.unreadable_sectors += 1;
@@ -159,6 +177,7 @@ fn read_salvaging(
         pcm: Vec::with_capacity(sector_count as usize * SECTOR_BYTES),
         unreadable_sectors: 0,
         last_error: String::new(),
+        deadline,
     };
     fill(&mut salvage, start_sector, sector_count, read_range)?;
 
@@ -171,6 +190,26 @@ fn read_salvaging(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    /// A deadline no test reaches.
+    fn later() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    #[test]
+    fn stops_splitting_once_the_deadline_has_passed() {
+        let mut reads = vec![];
+        let result = read_salvaging(0, 375, Instant::now(), &mut fake_drive(&[200], &mut reads));
+        assert_eq!(result, Err(DRIVE_NOT_RESPONDING.to_string()));
+        assert_eq!(reads, [(0, 375)]);
+    }
+
+    #[test]
+    fn a_clean_read_still_succeeds_after_the_deadline() {
+        let mut reads = vec![];
+        assert!(read_salvaging(0, 10, Instant::now(), &mut fake_drive(&[], &mut reads)).is_ok());
+    }
 
     /// Fake drive: sectors in `bad` fail, and any range containing one fails (like the real crate after retries).
     fn fake_drive(bad: &'static [i32], reads: &mut Vec<(i32, u32)>) -> impl FnMut(i32, u32) -> Result<Vec<u8>, String> {
@@ -186,7 +225,7 @@ mod tests {
     #[test]
     fn clean_range_is_one_read() {
         let mut reads = vec![];
-        let outcome = read_salvaging(10, 4, &mut fake_drive(&[], &mut reads)).unwrap();
+        let outcome = read_salvaging(10, 4, later(), &mut fake_drive(&[], &mut reads)).unwrap();
         assert_eq!(reads, [(10, 4)]);
         assert_eq!(outcome.unreadable_sectors, 0);
         assert_eq!(outcome.pcm.len(), 4 * SECTOR_BYTES);
@@ -195,7 +234,7 @@ mod tests {
     #[test]
     fn bad_sector_becomes_silence_and_neighbours_are_kept() {
         let mut reads = vec![];
-        let outcome = read_salvaging(10, 4, &mut fake_drive(&[12], &mut reads)).unwrap();
+        let outcome = read_salvaging(10, 4, later(), &mut fake_drive(&[12], &mut reads)).unwrap();
         assert_eq!(outcome.unreadable_sectors, 1);
         assert_eq!(outcome.pcm.len(), 4 * SECTOR_BYTES);
         let sector = |index: usize| &outcome.pcm[index * SECTOR_BYTES..(index + 1) * SECTOR_BYTES];
@@ -208,21 +247,21 @@ mod tests {
     #[test]
     fn splitting_limits_the_number_of_reads() {
         let mut reads = vec![];
-        read_salvaging(0, 375, &mut fake_drive(&[200], &mut reads)).unwrap();
+        read_salvaging(0, 375, later(), &mut fake_drive(&[200], &mut reads)).unwrap();
         assert!(reads.len() < 30, "{} reads", reads.len());
     }
 
     #[test]
     fn fails_when_every_sector_fails() {
         let mut reads = vec![];
-        let result = read_salvaging(10, 2, &mut fake_drive(&[10, 11], &mut reads));
+        let result = read_salvaging(10, 2, later(), &mut fake_drive(&[10, 11], &mut reads));
         assert_eq!(result, Err("read error".to_string()));
     }
 
     #[test]
     fn fails_when_too_many_sectors_are_unreadable() {
         // Every even sector is bad, so any range of two or more fails and half of all sectors are lost.
-        let result = read_salvaging(0, 375, &mut |start, count| {
+        let result = read_salvaging(0, 375, later(), &mut |start, count| {
             if (start..start + count as i32).any(|sector| sector % 2 == 0) {
                 Err("read error".into())
             } else {

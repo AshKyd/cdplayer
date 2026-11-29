@@ -1,3 +1,5 @@
+import { withTimeout } from "$lib/async/withTimeout";
+import { createLogger } from "$lib/debugLog/debugLog";
 import { keyValueDiscMetadataStore, type CachedFileMetadata, type DiscMetadataStore } from "$lib/files/discMetadataCache";
 import { readFileTags, type FileTag } from "$lib/files/fileMetadata";
 import { applyTags, createFileTrack, type FileTrack } from "$lib/files/fileTrack";
@@ -47,7 +49,14 @@ interface Options {
   resumeStore?: ResumeStore;
   /** Keeps the last MP3 disc's tags and lengths between runs; defaults to IndexedDB. Tests pass `memoryDiscMetadataStore()`. */
   metadataStore?: DiscMetadataStore;
+  /** Longest one file's tags may take to read; past it the file keeps its name as its title. */
+  tagsTimeoutMs?: number;
 }
+
+const log = createLogger("file-player");
+
+/** Longest the metadata cache may take to answer before the tags are read from the files instead. */
+const METADATA_CACHE_TIMEOUT_MS = 3000;
 
 /** Save the resume point at most this often while playing (and whenever the file changes). */
 const RESUME_SAVE_INTERVAL_SECONDS = 1;
@@ -113,6 +122,7 @@ export class FilePlayer {
   #handler: WebAudioHandler;
   #openDecoder: (path: string) => Promise<FileDecoder>;
   #readTags: (path: string) => Promise<FileTag[]>;
+  #tagsTimeoutMs: number;
   #onBeforePlay: () => void;
   #onProblem: (problem: Problem) => void;
   #onReadPace: (pace: ReadPace) => void;
@@ -162,7 +172,9 @@ export class FilePlayer {
     onReadPace = () => {},
     resumeStore = localStorageResumeStore(),
     metadataStore = keyValueDiscMetadataStore(),
+    tagsTimeoutMs = 10_000,
   }: Options = {}) {
+    this.#tagsTimeoutMs = tagsTimeoutMs;
     this.#resumeStore = resumeStore;
     this.#metadataStore = metadataStore;
     this.#handler = handler;
@@ -227,8 +239,18 @@ export class FilePlayer {
    */
   #loadTags(files: readonly { id: string; path: string }[]): Promise<void> {
     return files.reduce(
-      (previous, { id, path }) => previous.then(async () => this.#fillTags(id, await this.#readTags(path))),
+      (previous, { id, path }) => previous.then(async () => this.#fillTags(id, await this.#readTagsInTime(path))),
       Promise.resolve(),
+    );
+  }
+
+  /** A file's tags, or none if they take longer than `#tagsTimeoutMs`, so one stuck file doesn't hold up the rest. */
+  #readTagsInTime(path: string): Promise<FileTag[]> {
+    return withTimeout(this.#readTags(path), { milliseconds: this.#tagsTimeoutMs, message: "reading tags took too long" }).catch(
+      (reason: unknown) => {
+        log.warn("Tags not read", { path, error: String(reason) });
+        return [];
+      },
     );
   }
 
@@ -404,7 +426,11 @@ export class FilePlayer {
    */
   async #loadDiscMetadata(discKey: string, tracks: FileTrack[]): Promise<void> {
     const isStillThisDisc = () => this.#discKey === discKey && this.tracks[0]?.id === tracks[0]?.id;
-    const cached = await this.#metadataStore.load(discKey).catch(() => null);
+    // A cache that doesn't answer is a cache miss: the tags are read from the files instead.
+    const cached = await withTimeout(this.#metadataStore.load(discKey), {
+      milliseconds: METADATA_CACHE_TIMEOUT_MS,
+      message: "the metadata cache took too long",
+    }).catch(() => null);
     if (!isStillThisDisc()) return;
 
     if (cached?.length === tracks.length) {
@@ -474,7 +500,16 @@ export class FilePlayer {
       this.#openGateIfReady();
       return;
     }
-    await this.#handler.resume();
+    const isRunning = await this.#handler.resume();
+    // Something else (a new run, a stop) took over while waiting for the output.
+    if (this.status !== "paused") return;
+    // The output didn't start: stay paused with the "interrupted" notice. If the output comes back by
+    // itself, `#handleInterruption(false)` carries on from here.
+    if (!isRunning) {
+      this.interrupted = true;
+      this.#pausedByInterruption = true;
+      return;
+    }
     this.status = this.#statusAfterPause();
   }
 

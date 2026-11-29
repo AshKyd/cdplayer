@@ -43,6 +43,8 @@ const setup = ({
   tagsByName = {} as Record<string, FileTag[]>,
   resumeStore = memoryResumeStore(),
   metadataStore = memoryDiscMetadataStore(),
+  /** Files whose tag read never answers, like a file on a stuck disc. */
+  stuckTagNames = [] as string[],
 } = {}) => {
   const problems: Problem[] = [];
   const paces: ReadPace[] = [];
@@ -63,6 +65,7 @@ const setup = ({
     readTags: async (path) => {
       const name = path.split("/").at(-1) ?? path;
       tagsRead.push(name);
+      if (stuckTagNames.includes(name)) return new Promise<FileTag[]>(() => {});
       return tagsByName[name] ?? [];
     },
     openDecoder: async (path) => {
@@ -348,6 +351,35 @@ describe("FilePlayer", () => {
 
       expect(player.tracks.map(({ title }) => title)).toEqual(["Intro", "b"]);
       expect(player.tracks[0].artist).toBe("Band");
+    });
+
+    it("moves on to the next file's tags when one file's never come", async () => {
+      const { player, flush } = setup({
+        stuckTagNames: ["a.mp3"],
+        tagsByName: { "b.mp3": [{ key: "TIT2", value: "Second", standard: "TrackTitle" }] },
+      });
+
+      player.enqueue([file("a.mp3"), file("b.mp3")], { play: false });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flush();
+
+      expect(player.tracks.map(({ title }) => title)).toEqual(["a", "Second"]);
+    });
+
+    it("stays paused and interrupted when the audio output won't start", async () => {
+      const { player, context, flush } = setup();
+      player.enqueue([file("a.mp3")]);
+      await flush();
+      await player.pause();
+
+      context.resumeHangs = true;
+      const resuming = player.resume();
+      await vi.advanceTimersByTimeAsync(3000);
+      await resuming;
+
+      expect(player.status).toBe("paused");
+      expect(player.interrupted).toBe(true);
+      player.stop();
     });
 
     it("drops tags that arrive after the playlist was cleared", async () => {

@@ -9,6 +9,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `src-tauri/src/disc/reader.rs`: `spawn_reader()`, `spawn_reader_with()` and `DiscHandle`.
 - `src-tauri/src/protocol.rs`: the `cd-track` URI scheme.
 - `src-tauri/src/commands.rs`: `get_toc` and `DiscState`.
+- `src-tauri/src/panic_guard.rs`: `catch_panic()`, used by the reader thread and the protocol handler ([hang-protection.md](hang-protection.md)).
 
 ## Disc access
 
@@ -17,7 +18,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `Disc::read_toc()` returns a `Toc`: `tracks` and `leadout_sector`.
 - `Track` has `number`, `first_sector`, `last_sector` and `is_audio`.
 - A track ends where the next one starts, or at the lead-out. Before a data session, 11,400 sectors (`SESSION_GAP_SECTORS`) are left out.
-- `Disc::read_sectors(start_sector, sector_count)` returns a `ReadOutcome`: raw PCM (16-bit, 44.1 kHz, stereo, 2352 bytes per sector) and `unreadable_sectors`.
+- `Disc::read_sectors(start_sector, sector_count, deadline)` returns a `ReadOutcome`: raw PCM (16-bit, 44.1 kHz, stereo, 2352 bytes per sector) and `unreadable_sectors`.
 - Reads ask for 52x (`REQUESTED_READ_SPEED`). The drive may ignore this.
 - Sector numbers are the crate's LBAs. Only `disc` uses their meaning.
 
@@ -28,17 +29,20 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `read_salvaging()` (in `disc/mod.rs`) handles that. On failure it splits the range in half and reads each half, down to single sectors. A single sector that still fails is replaced with silence (2352 zero bytes) and counted in `unreadable_sectors`. Neighbouring sectors are kept.
 - It gives up with an error when every sector in the range failed, or more than 32 (`MAX_UNREADABLE_SECTORS_PER_READ`) did. That means the disc or drive is gone (for example ejected), and silence would hide it.
 - Splitting keeps the number of failing reads to about `log2(range)` per bad sector. A failing read can still take seconds, so playback may stall near damage.
+- Each read has a time budget (`ReaderTimings::read_budget`, 20 s). Once a read fails after the budget has run out, `read_salvaging()` stops splitting and returns `DRIVE_NOT_RESPONDING` ("the drive is not responding"). Each failed call can take the drive's whole timeout (30 s per attempt on Linux and Windows), so without this a badly damaged disc could hold the reader for minutes.
 
 ## Reader thread
 
-- `spawn_reader()` reads the TOC once on a thread named `cd-reader`, then returns a `DiscHandle`.
+- `spawn_reader()` starts a thread named `cd-reader` and returns a `DiscHandle` straight away. It does not look at the drive: the first `reload()` (the frontend's first `get_toc`) does. So a slow or stuck drive can't hold up the app's start. Until then `current_toc()` is "disc has not been read yet".
 - All requests go through that one thread, so a read and a reload never overlap.
 - The drive is only held open while in use, because an open handle stops the OS ejecting the disc (macOS reports it as in use). `cd-da-reader` opens `/dev/rdiskN` read-only without an exclusive lock, but the open file descriptor is still enough to block an eject.
-  - A TOC check (`reload()`, the first look at startup) releases the drive straight after reading.
-  - A read opens the drive if needed and keeps it open until `DEFAULT_IDLE_CLOSE` (1 s) after the last request, so a run of chunk reads shares one open. The drive is then released.
+  - A TOC check (`reload()`) releases the drive straight after reading.
+  - A read opens the drive if needed and keeps it open until `ReaderTimings::idle_close` (1 s) after the last request, so a run of chunk reads shares one open. The drive is then released.
   - A failed read also releases the drive.
   - When a read has to open the drive again, the TOC must match the one already known. If it does not, the read fails with "the disc changed" instead of reading sector numbers from another disc.
-- `DiscHandle::read_sectors()` queues a read and blocks until it is done. It is cheap to clone.
+- `DiscHandle::read_sectors()` queues a read and blocks until it is done, or until the watchdog fires. It is cheap to clone.
+- Watchdog: every request waits at most `ReaderTimings::watchdog` (45 s) for the reader thread. If that runs out, the request fails with "the drive stopped responding", `current_toc()` is set to that error, and a new reader thread takes over the queue. The stuck thread can't be stopped while it is inside a drive call, but it exits once that call returns, because its queue is gone. Callers stuck on the same thread replace it only once (`ReaderLink::generation`). Logged as `[cd-reader] watchdog: ...`.
+- A panic inside a request (in the drive code) fails that request with "the drive reader failed: ...". The thread carries on and opens the drive again for the next one.
 - `DiscHandle::reload()` opens the drive, reads the TOC and releases the drive, so a swapped or ejected disc is noticed. It drops any open source before opening, because two handles on one drive can conflict.
 - `DiscHandle::current_toc()` returns the TOC from the last open, or the reason there is no disc. It does not touch the drive or wait for reads.
 - Having no disc is not a failure. The handle still works: reads return "no disc", `current_toc()` returns the error, and a later `reload()` can find a disc.
@@ -58,7 +62,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - Success: 200, `application/octet-stream`, raw PCM, no audio header. `X-Unreadable-Sectors` is the number of sectors in the chunk that were unreadable and sent as silence (0 when the read was clean).
 - Errors: 400 (bad URL), 404 (unknown or data track, or `start` past the end), 500 (read failed, see Error handling), 503 (no disc; the body is the reason).
 - Every response sends `Access-Control-Allow-Origin: *`. Successful ones also send `Access-Control-Expose-Headers` for `X-Unreadable-Sectors`.
-- Each request is handled on its own thread, so the UI is never blocked.
+- Each request is handled on its own thread, so the UI is never blocked. A panic in the handler is answered with a 500 ("internal error: ..."), so the page's fetch always gets an answer.
 - On Windows and Android Tauri serves the scheme as `http://cd-track.localhost/...`. The frontend does not hardcode either form: `cdTrackBaseUrl()` ([cd-player.md](cd-player.md)) asks Tauri for the platform prefix. The Rust handler sees the same path and query on every platform. Windows is not tested.
 
 ## Tests
@@ -66,7 +70,8 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `cargo test` in `src-tauri` covers URL parsing and range clamping in `protocol.rs`, and `read_salvaging()` in `disc/mod.rs`.
 - `disc/fake.rs` (tests only) has `FakeDisc`, an in-memory `SectorSource` with a fixed TOC and configurable bad sectors. `spawn_reader_with()` starts the real reader thread on it, so tests cover the reader thread and `protocol::respond()` end to end without a drive: clean chunks, unreadable sectors sent as silence with the `X-Unreadable-Sectors` header, and the 400, 404, 500 and 503 responses.
 - `SectorSource` is the trait `Disc` and `FakeDisc` implement. `spawn_reader()` uses the real `Disc`.
-- `FakeDrive` (tests only) is a drive with a tray: `insert()` and `eject()` change the disc, and `open_sessions()` counts how many opened handles are alive, like open file descriptors. `spawn_reader_with(open, idle_close)` takes `drive.open()` and a short idle time.
+- `FakeDrive` (tests only) is a drive with a tray: `insert()` and `eject()` change the disc, and `open_sessions()` counts how many opened handles are alive, like open file descriptors. `spawn_reader_with(open, timings)` takes `drive.open()` and `ReaderTimings` (short ones in tests). `stall_reads(duration)` makes every read block first, and `panic_on_reads(true)` makes them panic.
+- Hang tests: the reader starts without touching the drive, a stuck read is failed by the watchdog and a new reader serves the next request, callers stuck on one reader replace it once, a panic fails one request only, and `read_salvaging()` stops at its deadline.
 - Reload and release tests: a new disc is picked up, an ejected disc gives "no disc" and a 503, a returning disc recovers, the drive is released after a TOC check and after the idle time, a swapped disc is refused with "the disc changed", and an ejected disc fails the next read.
 - `get_toc` and `lib.rs` use Tauri types and are not covered by `cargo test`.
 - Real drive reads (speed, OS errors, how a damaged disc behaves) are tested by hand: the "Test read" button on the page shows bytes and time for the first chunk of a track.
