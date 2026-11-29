@@ -170,8 +170,6 @@
           (track) => player.trackArtist(track),
         ),
   );
-  /** A list of one track has nothing to choose between, so it is never shown (and has no toggle to hide it). */
-  const hasPlaylist = $derived(rows.length >= 2);
   /** Number of the playing row in `rows`, from 1. */
   const currentRowNumber = $derived(
     filesMode ? (filePlayer.currentIndex === null ? null : filePlayer.currentIndex + 1) : player.trackNumber,
@@ -297,14 +295,5 @@
     {#if !filesMode && player.error}
       <InfoBox variant="error" title="Playback stopped">{player.error}</InfoBox>
     {/if}
-    {#if !isNothingToShow && hasPlaylist && playlistVisible && !filesMode && !player.metadata && player.metadataError}
-      <p class="hint">Track names unavailable: {player.metadataError}.</p>
-    {/if}
   {/snippet}
 </PlayerView>
-
-<style>
-  .hint {
-    color: var(--akui-fg-secondary);
-  }
-</style>

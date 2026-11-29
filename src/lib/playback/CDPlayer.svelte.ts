@@ -1,3 +1,4 @@
+import { createLogger } from "$lib/debugLog/debugLog";
 import { cdTrackBaseUrl } from "$lib/disc/cdTrackUrl";
 import { DiscWatcher } from "$lib/disc/DiscWatcher.svelte";
 import { tocFingerprint } from "$lib/disc/tocFingerprint";
@@ -19,6 +20,8 @@ import { localStorageResumeStore, resumeQueueFor, type ResumeStore } from "./res
 import { WebAudioHandler } from "./WebAudioHandler";
 
 export type { PlayerStatus } from "./playerMachine";
+
+const log = createLogger("cd-player");
 
 interface Options {
   /** Does the audio scheduling. Tests pass one built on a fake `AudioContext`. */
@@ -491,6 +494,8 @@ export class CDPlayer {
       return;
     }
 
+    // The page doesn't show why names are missing, so the reason only goes to the debug log.
+    if (result.error) log.info("No track names", { reason: result.error });
     this.metadata = result.metadata;
     this.metadataError = result.error;
     this.#dispatch({ type: "metadataSettled" });

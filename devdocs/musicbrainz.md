@@ -44,7 +44,7 @@ Uses the Dexie key/value cache (`src/lib/cache/keyValueCache.ts`: `KeyValueCache
 - `CDPlayer` revokes the cover's blob URL (`revokeCoverUrl`) when the disc changes or is removed, and when a lookup finishes for a disc that is no longer current.
 - `CDPlayer.metadata` is the result, or `null`. `metadataError` holds the reason when nothing was found.
 - `trackTitle(track)` returns the MusicBrainz name, or "Track N" (and "Data track" for a data track). `trackArtist(track)` returns the track's own artist only when it differs from the album's, which is how a compilation shows an Artist column.
-- A failed lookup is not an error state: the player becomes `ready` with generic names, and the page says why.
+- A failed lookup is not an error state: the player becomes `ready` with generic names. The page does not show the reason; `metadataError` keeps it for the debug log.
 
 ## Limits
 
