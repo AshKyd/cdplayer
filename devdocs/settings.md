@@ -34,6 +34,7 @@ User settings, kept in a store that every window shares, saved to `localStorage`
   - `coverColours` (default `null`): the `{ primary, secondary }` colours of the current cover, written by `CoverTheme` and applied by `CoverAccent` in every window. It is kept between runs so the app opens already tinted. `CoverTheme` replaces it once the disc has been read, and sets `null` if the disc has no usable cover. See [cover-theme.md](cover-theme.md).
   - `checkForUpdatesOnLaunch` (default on): the main window asks GitHub for a newer release when it starts. Set in "About". See [updates.md](updates.md).
   - `dismissedUpdateVersion` (default empty): the release whose "Update available" toast was closed. The launch check doesn't show that version again. No control.
+  - `volume` (default 1): output volume, 0 to 1. Set by `VolumeControl` in the controls bar, not the settings window; out-of-range values are ignored. The main page passes it to `WebAudioHandler.volume`. See [volume-control.md](volume-control.md).
 
 ## Limits
 

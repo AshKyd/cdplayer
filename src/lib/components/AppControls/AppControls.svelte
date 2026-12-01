@@ -3,6 +3,7 @@
   import AlbumHeader from "../AlbumHeader/AlbumHeader.svelte";
   import SeekBar from "../SeekBar/SeekBar.svelte";
   import TransportControls from "../TransportControls/TransportControls.svelte";
+  import VolumeControl from "../VolumeControl/VolumeControl.svelte";
   import type { DiscMetadata } from "../../metadata/types";
 
   interface Props {
@@ -38,6 +39,8 @@
     playlistVisible?: boolean;
     /** The playlist button is offered. A playlist of one item has nothing to hide. */
     playlistToggleable?: boolean;
+    /** Output volume, 0 to 1. The volume button and its slider change it. */
+    volume?: number;
     /** Keeps only the play/pause button interactive; album art, seek bar and other buttons stay visible but inert. */
     playPauseOnly?: boolean;
     /** Offers the eject button: paused, with a disc in the drive. */
@@ -73,6 +76,7 @@
     trackKey = null,
     playlistVisible = $bindable(true),
     playlistToggleable = true,
+    volume = $bindable(1),
     playPauseOnly = false,
     canEject = false,
     ejecting = false,
@@ -116,6 +120,7 @@
         onclick={() => (playlistVisible = !playlistVisible)}
       />
     {/if}
+    <VolumeControl bind:volume />
     <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" onclick={onsettings} />
   </div>
   <div class="seek" inert={playPauseOnly}>

@@ -11,6 +11,18 @@ const START_DELAY_SECONDS = 0.05;
 /** Samples in one waveform snapshot (the analyser's FFT size). About 46 ms of audio at 44.1 kHz. */
 export const WAVEFORM_SAMPLES = 2048;
 
+/** A volume change glides over this long, so dragging the slider doesn't crackle ("zipper" noise). */
+const VOLUME_GLIDE_SECONDS = 0.05;
+
+/** How long the volume must stay put before it is written to the debug log, so a scroll logs once. */
+const VOLUME_LOG_DELAY_MS = 1000;
+
+/**
+ * Turns the user's linear volume (0 to 1) into a gain. Loudness is heard roughly logarithmically, so a
+ * straight line would put nearly all of the audible change in the bottom of the slider. Squaring spreads it out.
+ */
+export const volumeToGain = (volume: number): number => Math.min(Math.max(volume, 0), 1) ** 2;
+
 interface Options {
   /** Makes the `AudioContext`. Tests pass a fake. */
   createContext?: () => AudioContext;
@@ -65,6 +77,13 @@ export class WebAudioHandler {
   #gain: GainNode | null = null;
   /** Taps the output for `readWaveform()`. */
   #analyser: AnalyserNode | null = null;
+  /**
+   * The user's volume. After the analyser, so the visualiser shows the music at full size whatever the
+   * volume, and kept apart from `#gain` so a fade never overwrites it.
+   */
+  #volumeGain: GainNode | null = null;
+  #volume = 1;
+  #volumeLogTimer: ReturnType<typeof setTimeout> | undefined;
   /** Recent analyser snapshots by context time, oldest first, so `readWaveform()` can show what is being heard now. */
   #waveformHistory: Array<{ time: number; samples: Uint8Array }> = [];
   /** Bumped by `suspend()`, `resume()` and `stop()`, so a fade-out that was overtaken doesn't suspend the context. */
@@ -97,8 +116,11 @@ export class WebAudioHandler {
     // The analyser passes audio through untouched; it only lets the UI read the waveform (post-fade).
     this.#analyser = context.createAnalyser();
     this.#analyser.fftSize = WAVEFORM_SAMPLES;
+    this.#volumeGain = context.createGain();
+    this.#volumeGain.gain.value = volumeToGain(this.#volume);
     this.#gain.connect(this.#analyser);
-    this.#analyser.connect(context.destination);
+    this.#analyser.connect(this.#volumeGain);
+    this.#volumeGain.connect(context.destination);
     context.addEventListener("statechange", () => this.#handleStateChange(context));
     // Honour a pause requested before the first segment arrived; otherwise make sure it is running,
     // since a context made outside a user gesture can start suspended.
@@ -120,6 +142,27 @@ export class WebAudioHandler {
       this.onInterruption(true);
     }
     void this.#context?.resume().catch(() => {});
+  }
+
+  /** The user's volume, 0 (silent) to 1 (full). Can be set before the context exists; it applies when it is made. */
+  get volume(): number {
+    return this.#volume;
+  }
+
+  set volume(volume: number) {
+    const next = Math.min(Math.max(volume, 0), 1);
+    if (next === this.#volume) return;
+    this.#volume = next;
+
+    clearTimeout(this.#volumeLogTimer);
+    this.#volumeLogTimer = setTimeout(() => log.debug("Volume set", { volume: this.#volume }), VOLUME_LOG_DELAY_MS);
+
+    const context = this.#context;
+    const param = this.#volumeGain?.gain;
+    if (!context || !param) return;
+    param.cancelScheduledValues(context.currentTime);
+    param.setValueAtTime(param.value, context.currentTime);
+    param.linearRampToValueAtTime(volumeToGain(next), context.currentTime + VOLUME_GLIDE_SECONDS);
   }
 
   /** True while at least one segment is scheduled and hasn't finished. */

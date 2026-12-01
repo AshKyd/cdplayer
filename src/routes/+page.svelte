@@ -125,6 +125,11 @@
   /** The track list is shown. Hiding it leaves the visualiser behind the controls. */
   let playlistVisible = $state(true);
 
+  // The volume control writes the saved setting; the shared audio output follows it, including the value saved last run.
+  $effect(() => {
+    handler.volume = settings.volume;
+  });
+
   /** The cover is shown full size. */
   let isCoverOpen = $state(false);
 
@@ -290,6 +295,7 @@
   seekDisabled={isTransportDisabled || !isActive}
   showPlaylist={!isNothingToShow}
   bind:playlistVisible
+  bind:volume={settings.volume}
   bind:coverOpen={isCoverOpen}
   visualiserEnabled={settings.visualiserEnabled}
   controlsTinted={settings.controlsTintEnabled}

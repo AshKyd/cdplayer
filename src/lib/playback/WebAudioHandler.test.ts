@@ -388,4 +388,36 @@ describe("WebAudioHandler", () => {
       expect(context.state).toBe("running");
     });
   });
+
+  describe("volume", () => {
+    /** The second gain made is the volume; the first is the fade. */
+    const volumeParam = (context: FakeAudioContext) => context.gains[1].gain;
+
+    it("applies a volume set before the context exists, as a squared gain", () => {
+      const { context, handler } = setup();
+      handler.volume = 0.5;
+
+      handler.appendSegment(silence(1));
+
+      expect(volumeParam(context).value).toBe(0.25);
+    });
+
+    it("glides to a new volume and leaves the fade gain alone", () => {
+      const { context, handler } = setup();
+      handler.appendSegment(silence(1));
+
+      handler.volume = 0;
+
+      expect(volumeParam(context).events.at(-1)).toMatchObject({ type: "ramp", value: 0 });
+      expect(context.gains[0].gain.value).toBe(1);
+    });
+
+    it("keeps the volume between 0 and 1", () => {
+      const { handler } = setup();
+      handler.volume = 3;
+      expect(handler.volume).toBe(1);
+      handler.volume = -1;
+      expect(handler.volume).toBe(0);
+    });
+  });
 });

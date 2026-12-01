@@ -24,6 +24,8 @@ export interface SettingsValues {
   readonly checkForUpdatesOnLaunch: boolean;
   /** The release version whose "Update available" toast the user closed, so launch checks don't show it again. Empty means none. */
   readonly dismissedUpdateVersion: string;
+  /** Output volume, 0 (silent) to 1 (full). Set from the volume control beside the playlist button. */
+  readonly volume: number;
 }
 
 export const DEFAULT_SETTINGS: SettingsValues = {
@@ -37,7 +39,11 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   coverColours: null,
   checkForUpdatesOnLaunch: true,
   dismissedUpdateVersion: "",
+  volume: 1,
 };
+
+/** A finite number from 0 to 1. */
+const isVolume = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= 1;
 
 const STORAGE_KEY = "cdplayer.settings";
 
@@ -99,6 +105,7 @@ const pickKnownValues = (incoming: Partial<SettingsValues>): SettingsValues => (
     typeof incoming.dismissedUpdateVersion === "string"
       ? incoming.dismissedUpdateVersion
       : DEFAULT_SETTINGS.dismissedUpdateVersion,
+  volume: isVolume(incoming.volume) ? incoming.volume : DEFAULT_SETTINGS.volume,
 });
 
 /**
@@ -211,6 +218,15 @@ export class AppSettings implements SettingsValues {
 
   set dismissedUpdateVersion(version: string) {
     this.#change({ dismissedUpdateVersion: version });
+  }
+
+  get volume(): number {
+    return this.#current.volume;
+  }
+
+  set volume(volume: number) {
+    if (!isVolume(volume)) return;
+    this.#change({ volume });
   }
 
   /** A plain copy of every setting. */

@@ -21,6 +21,7 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `skipTo(timelineSeconds): boolean`: jumps playback to that time, which must be inside audio still scheduled. Returns `false`, changing nothing, if it isn't (before the earliest segment still held, or past the end).
 - Times for `dropAfter`/`skipTo` are on the timeline: the same clock as `playedSeconds`.
 - `suspend()` / `resume()`: pause and resume the `AudioContext`. Scheduled sources are kept. All sources play through one `GainNode`. With a fade, `suspend()` ramps the gain to 0, waits, then suspends (only if audio is playing; skipped if `resume()` or `stop()` came during the fade). `resume()` ramps the gain from 0 to 1 and resolves `true` once the context runs. WebKit can leave `AudioContext.resume()` unsettled while the output is gone, so after `resumeTimeoutMs` (or if it rejects) a context that isn't running counts as an interruption: `onInterruption(true)`, and `resume()` resolves `false`. If the output comes back later, the `running` state change reports `onInterruption(false)`.
+- `volume`: the user's volume, 0 to 1 (default 1), clamped. It drives a second `GainNode` after the analyser, so fades never overwrite it and the visualiser sees the music at full size. The gain is the volume squared (`volumeToGain()`), so the slider's travel sounds even. A change glides over 50 ms to avoid crackle. It can be set before the context exists. It is written to the debug log once it has stayed put for a second.
 - `stop()`: stops and drops all sources, clears a requested pause and resets the clock.
 - `readWaveform(target)`: fills `target` with output samples (bytes, 128 = silence) from an `AnalyserNode` placed after the gain (`WAVEFORM_SAMPLES` = 2048), delayed by `latencySeconds` so a visualiser matches what is heard (Bluetooth can be 150 to 300 ms late). Silence until that much time has passed. Returns `false` before the first segment. Frozen while suspended. `stop()` and `skipTo()` clear the stored snapshots.
 - `onEnded`: callback set by the owner. Called when no scheduled source is left. The handler is shared by `CDPlayer` and `FilePlayer`; whichever starts a run sets these callbacks.
@@ -47,7 +48,6 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `onEnded` also fires after an underrun. The owner decides if that is the real end.
 - Audio that is already playing can't be unplayed, so `dropAfter()` refuses if any of the audio to drop has started.
 - `skipTo()` can't go back to audio that has finished (its segment is gone), or to audio not yet appended. The owner restarts the source for those.
-- No volume control (the gain is only for fades).
 - `outputLatency` may be missing in WebKit; `baseLatency` understates the delay on Bluetooth.
 - `readWaveform()` keeps one snapshot per call, so its delay is accurate to the caller's poll interval (about 33 ms at 30 fps).
 - The context follows the system default output device. It is not re-pointed at a new device.

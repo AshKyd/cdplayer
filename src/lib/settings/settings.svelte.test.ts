@@ -109,6 +109,19 @@ describe("AppSettings", () => {
     });
   });
 
+  it("starts at full volume, saves a change, and ignores one out of range", () => {
+    const storage = makeStorage();
+    const settings = new AppSettings({ storage });
+    expect(settings.volume).toBe(1);
+
+    settings.volume = 0.4;
+    settings.volume = 1.5;
+    expect(JSON.parse(storage.items[KEY]).volume).toBe(0.4);
+
+    const bad = makeStorage({ [KEY]: JSON.stringify({ volume: "loud" }) });
+    expect(new AppSettings({ storage: bad }).volume).toBe(1);
+  });
+
   it("starts with no cover colours, saves them, and ignores malformed ones", () => {
     const storage = makeStorage();
     const settings = new AppSettings({ storage });

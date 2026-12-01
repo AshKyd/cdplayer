@@ -43,6 +43,8 @@
     showPlaylist?: boolean;
     /** Whether the playlist drawer is expanded. */
     playlistVisible?: boolean;
+    /** Output volume, 0 to 1, set by the volume control. */
+    volume?: number;
     /** Whether the full-size cover viewer is open. */
     coverOpen?: boolean;
     /** Renders the butterchurn visualiser behind the player chrome. */
@@ -100,6 +102,7 @@
     seekDisabled = false,
     showPlaylist = true,
     playlistVisible = $bindable(true),
+    volume = $bindable(1),
     coverOpen = $bindable(false),
     visualiserEnabled = true,
     controlsTinted = true,
@@ -190,6 +193,7 @@
         {seekDisabled}
         trackKey={currentTrackNumber}
         bind:playlistVisible
+        bind:volume
         playlistToggleable={hasPlaylist}
         {playPauseOnly}
         {canEject}
