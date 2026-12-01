@@ -1,0 +1,88 @@
+/*
+ * Fades the theme's colours when the accent changes: a new cover, the tint setting, or light/dark.
+ *
+ * akui builds its colours as custom properties from `--akui-hue`, `--akui-chroma` and `--akui-tint`. Custom
+ * properties don't animate unless registered with a type, so the main colours are registered as `<color>` and
+ * transitioned on `.akui-root`, where `theme.css` declares them. Descendants inherit the in-between values, so
+ * everything that uses them fades too. Colours are interpolated in Oklab, so a hue change takes the short way
+ * rather than sweeping through the rainbow (which animating `--akui-hue` itself would do).
+ *
+ * `--akui-fg-accent` is left out: it is a relative colour built from `--akui-bg-accent`, so it follows it anyway.
+ * Imported by the app's layout only; the exported components still work without it, they just don't fade.
+ */
+
+@property --akui-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-fg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-bg-secondary {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-fg-secondary {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-bg-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-bg-accent-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-bg-accent-focus {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-bg-button {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@property --akui-fg-button {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+/* PlayerView's glass colour (see PlayerView.svelte), so the playlist and controls bar fade with the tint setting. */
+@property --glass-colour {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+/* Outranks UIRoot's scoped `.akui-root` rule, and keeps its theme transition. */
+html .akui-root[data-theme] {
+  transition:
+    var(--akui-transition-theme),
+    --akui-bg 0.6s ease,
+    --akui-fg 0.6s ease,
+    --akui-bg-secondary 0.6s ease,
+    --akui-fg-secondary 0.6s ease,
+    --akui-bg-accent 0.6s ease,
+    --akui-bg-accent-hover 0.6s ease,
+    --akui-bg-accent-focus 0.6s ease,
+    --akui-bg-button 0.6s ease,
+    --akui-fg-button 0.6s ease;
+}

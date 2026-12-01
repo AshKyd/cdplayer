@@ -14,9 +14,11 @@
   //
   // `$effect.pre`, not `$effect`: it runs while the component is created, before the DOM exists, so the first paint
   // already has the saved colour. A plain `$effect` runs after mount and the default blue shows (and fades) first.
+  //
+  // With the tint setting off, the cover is ignored and every window keeps the user's accent (akui's default blue).
   $effect.pre(() => {
     const colours = settings.coverColours;
-    if (!colours) return;
+    if (!colours || !settings.controlsTintEnabled) return;
     const { primary, secondary } = colours;
     const userAccent = untrack(() => themeStore.accent);
     const rootStyle = document.documentElement.style;

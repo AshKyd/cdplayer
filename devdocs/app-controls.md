@@ -16,7 +16,7 @@ The controls bar of the player, shown below the track list as one presentational
 
 ## Behaviour
 
-- The component has no background of its own. The page wraps it in `.controls-bar`, which is the frosted bottom of the window: edge to edge, a 40% `--akui-bg` tint, a 12px `backdrop-filter` blur and a 1px top border of `--akui-fg` at 10%.
+- The component has no background of its own. The page wraps it in `.controls-bar`, which is the frosted bottom of the window: edge to edge, a 40% tint of `--glass-colour` (`--akui-bg`, or a hue-tinted version when the player tint setting is on; see [ui.md](ui.md)), a 12px `backdrop-filter` blur and a 1px top border of `--akui-fg` at 10%.
 - `AlbumHeader` stays mounted across discs (no wipe), so the cover's space slides in and out as the source changes and the text slides across with it. The `Interactive` story has buttons for each case.
 - Layout: a grid. Row one is the seek bar, whose time labels are 4.5rem wide and centred, the width of the cover below; row two is album | transport (centred) | playlist and settings buttons (right). At 45rem or narrower the transport stays centred on its own row, with the album and buttons on the row below.
 

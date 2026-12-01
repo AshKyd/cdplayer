@@ -47,6 +47,8 @@
     coverOpen?: boolean;
     /** Renders the butterchurn visualiser behind the player chrome. */
     visualiserEnabled?: boolean;
+    /** Gives the playlist and controls bar glass a little of the accent hue. */
+    controlsTinted?: boolean;
     /** Butterchurn preset name or `"random"`. */
     visualiserId?: VisualiserId;
     /** Hides all player chrome so only the visualiser fills the frame (fullscreen mode). */
@@ -100,6 +102,7 @@
     playlistVisible = $bindable(true),
     coverOpen = $bindable(false),
     visualiserEnabled = true,
+    controlsTinted = true,
     visualiserId = DEFAULT_VISUALISER_ID,
     visualiserOnly = false,
     externalVisualiser = false,
@@ -131,6 +134,7 @@
   class="player-frame"
   class:contained
   class:transparent={externalVisualiser && visualiserEnabled}
+  class:tinted={controlsTinted}
 >
   {#if !externalVisualiser && (visualiserEnabled || visualiserOnly)}
     <!-- Keyed so choosing another visualiser starts a fresh canvas. -->
@@ -215,12 +219,27 @@
     --glass-panel-tint: 55%;
     --glass-bar-tint: 40%;
     --glass-backdrop-filter: blur(12px);
+    /* The colour of both glass panes (the playlist and the controls bar). */
+    --glass-colour: var(--akui-bg);
+    /* Fades when the tint or cover changes. Only animates where `themeTransition.css` registers `--glass-colour`. */
+    transition: --glass-colour 0.6s ease;
+    /*
+     * The tint setting's glass colour: the theme's background with more of the accent hue, so it doesn't read as flat
+     * grey. Strong enough to see through the 40% bar glass; any fainter and the setting made no visible difference.
+     */
+    --glass-tint-colour: oklch(0.24 0.06 var(--akui-hue, 263));
   }
 
   :global([data-theme="light"]) .player-frame {
     --glass-panel-tint: 82%;
     --glass-bar-tint: 78%;
+    --glass-tint-colour: oklch(0.96 0.035 var(--akui-hue, 263));
     --glass-backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+  }
+
+  /* The tint setting: the playlist and controls bar share one colour, so they stay in line. */
+  .player-frame.tinted {
+    --glass-colour: var(--glass-tint-colour);
   }
 
   .player-frame.contained {
@@ -262,9 +281,11 @@
     /* Cancels chrome's side padding so the bar spans the window; its own padding keeps the controls in line with the playlist. */
     margin-inline: -1rem;
     padding-inline: 1rem;
-    background: color-mix(in srgb, var(--akui-bg) var(--glass-bar-tint), transparent);
+    background: color-mix(in oklch, var(--glass-colour) var(--glass-bar-tint), transparent);
     backdrop-filter: var(--glass-backdrop-filter);
     border-top: 1px solid color-mix(in srgb, var(--akui-fg) 10%, transparent);
+    /* A soft halo in the bar's own colour (inherited by all its text) lifts the text off bright parts of the visualiser showing through the glass. */
+    text-shadow: 0 0 3px color-mix(in oklch, var(--glass-colour) 70%, transparent);
   }
 
   /* Nothing is behind the bar without the visualiser, so drop the glass and its top line to blend with the page. */
@@ -272,6 +293,12 @@
     background: none;
     backdrop-filter: none;
     border-top: none;
+    text-shadow: none;
+  }
+
+  /* Tinted, a solid fill is what sets the bar apart from the page. */
+  .tinted .controls-bar.plain {
+    background: var(--glass-colour);
   }
 
   /* Visualiser-only mode: hide all page chrome, keeping the player mounted so playback continues. */
@@ -283,7 +310,7 @@
     flex: 1;
     min-height: 0;
     /* Frosted glass: blurs the visualiser behind the table, with a tint so the text stays readable. */
-    background: color-mix(in srgb, var(--akui-bg) var(--glass-panel-tint), transparent);
+    background: color-mix(in oklch, var(--glass-colour) var(--glass-panel-tint), transparent);
     backdrop-filter: var(--glass-backdrop-filter);
     border-radius: var(--akui-radius-m);
     /* Space above the first row, now that the table header is hidden. */

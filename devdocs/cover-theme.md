@@ -24,6 +24,8 @@ Re-colours the UI from the album cover. Runs entirely in the webview (JS); no Ru
 - `CoverTheme` writes the result to `settings.coverColours` (saved and synced, see [settings.md](settings.md)). The saved colours stay (so the app opens tinted) while the disc is being read. After that they are replaced, or set to `null` when there is no cover or it is greyscale or fails.
 - `CoverAccent` sets the primary as the `svelte-akui` accent (`themeStore.setAccent`, not persisted). akui's `--akui-hue` and `--akui-chroma` also tint the neutrals.
 - `CoverAccent` also sets `--cover-primary` and `--cover-secondary` on `<html>`.
+- `CoverAccent` does nothing while the `controlsTintEnabled` setting is off, so every window keeps the user's accent (akui's default blue). Turning it off mid-disc restores that accent at once.
+- The change of colour fades (see `themeTransition.css` in [ui.md](ui.md)).
 - When the colours change or clear, the user's own accent and the CSS variables are restored first.
 
 ## Limits

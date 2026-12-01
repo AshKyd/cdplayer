@@ -47,6 +47,14 @@
       wrapperRole="listitem"
       bind:checked={settings.autoplayEnabled}
     />
+    <ControlItemExpanded
+      label="Tint with the album colours"
+      description="Colours the app and the player's glass with the album cover. Off, the app keeps the default blue."
+      layout="horizontal"
+      controlType="checkbox"
+      wrapperRole="listitem"
+      bind:checked={settings.controlsTintEnabled}
+    />
   </ControlGroup>
 {/snippet}
 

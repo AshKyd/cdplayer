@@ -12,6 +12,8 @@ export interface SettingsValues {
   readonly visualiserEnabled: boolean;
   /** Which visualiser to draw (see `PRESET_NAMES`). */
   readonly visualiserId: VisualiserId;
+  /** Colour every window with the cover's colours, and tint the player's glass. Off, the app keeps the user's accent (akui's default blue). */
+  readonly controlsTintEnabled: boolean;
   /** Last.fm account name. Empty means not signed in. */
   readonly lastFmUsername: string;
   /** MD5 hex of the Last.fm password, which is all Last.fm's login needs. The password itself is never stored. Empty means none. */
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: SettingsValues = {
   autoplayEnabled: false,
   visualiserEnabled: true,
   visualiserId: DEFAULT_VISUALISER_ID,
+  controlsTintEnabled: true,
   lastFmUsername: "",
   lastFmPasswordHash: "",
   coverColours: null,
@@ -80,6 +83,10 @@ const pickKnownValues = (incoming: Partial<SettingsValues>): SettingsValues => (
   visualiserEnabled:
     typeof incoming.visualiserEnabled === "boolean" ? incoming.visualiserEnabled : DEFAULT_SETTINGS.visualiserEnabled,
   visualiserId: isVisualiserId(incoming.visualiserId) ? incoming.visualiserId : DEFAULT_SETTINGS.visualiserId,
+  controlsTintEnabled:
+    typeof incoming.controlsTintEnabled === "boolean"
+      ? incoming.controlsTintEnabled
+      : DEFAULT_SETTINGS.controlsTintEnabled,
   lastFmUsername: typeof incoming.lastFmUsername === "string" ? incoming.lastFmUsername : DEFAULT_SETTINGS.lastFmUsername,
   lastFmPasswordHash:
     typeof incoming.lastFmPasswordHash === "string" ? incoming.lastFmPasswordHash : DEFAULT_SETTINGS.lastFmPasswordHash,
@@ -156,6 +163,14 @@ export class AppSettings implements SettingsValues {
 
   set visualiserId(id: VisualiserId) {
     this.#change({ visualiserId: id });
+  }
+
+  get controlsTintEnabled(): boolean {
+    return this.#current.controlsTintEnabled;
+  }
+
+  set controlsTintEnabled(enabled: boolean) {
+    this.#change({ controlsTintEnabled: enabled });
   }
 
   get lastFmUsername(): string {

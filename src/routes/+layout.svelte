@@ -4,6 +4,7 @@
   import CoverAccent from "$lib/components/CoverAccent/CoverAccent.svelte";
   import NativeWindowTheme from "$lib/components/NativeWindowTheme/NativeWindowTheme.svelte";
   import RevealWindow from "$lib/components/RevealWindow/RevealWindow.svelte";
+  import "$lib/styles/themeTransition.css";
 
   let { children }: { children: Snippet } = $props();
 </script>

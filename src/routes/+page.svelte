@@ -292,6 +292,7 @@
   bind:playlistVisible
   bind:coverOpen={isCoverOpen}
   visualiserEnabled={settings.visualiserEnabled}
+  controlsTinted={settings.controlsTintEnabled}
   visualiserId={settings.visualiserId}
   {visualiserOnly}
   readWaveform={(target) => active.readWaveform(target)}

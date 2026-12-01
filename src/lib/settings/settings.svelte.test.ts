@@ -68,6 +68,18 @@ describe("AppSettings", () => {
     expect(JSON.parse(storage.items[KEY]).visualiserEnabled).toBe(false);
   });
 
+  it("starts with the controls tint on, saves turning it off, and ignores a saved non-boolean", () => {
+    const storage = makeStorage();
+    const settings = new AppSettings({ storage });
+    expect(settings.controlsTintEnabled).toBe(true);
+
+    settings.controlsTintEnabled = false;
+    expect(JSON.parse(storage.items[KEY]).controlsTintEnabled).toBe(false);
+
+    storage.items[KEY] = JSON.stringify({ controlsTintEnabled: "no" });
+    expect(new AppSettings({ storage }).controlsTintEnabled).toBe(true);
+  });
+
   it("starts on the default, saves a choice, and ignores one that is not offered", () => {
     const storage = makeStorage();
     const settings = new AppSettings({ storage });
