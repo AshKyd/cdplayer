@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>backdrop-filter flash during Mission Control</title>
+    <!--
+      Test case: a still background, a bar with a backdrop blur, and a counter in the bar that changes every frame.
+      During the macOS Mission Control zoom, the counter's box flashes white (even while the counter is hidden).
+      See expose-flash.md.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #fff;
+        font: 16px/1.4 -apple-system, system-ui, sans-serif;
+      }
+
+      /* A still background for the blur to sample. */
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        background: conic-gradient(#f06, #fc0, #0c9, #09f, #c3f, #f06);
+      }
+
+      /* Workaround: any compositor animation on the background, even an invisible one, stops the flash. */
+      body.workaround .backdrop {
+        animation: keep-alive 2s linear infinite alternate;
+      }
+
+      @keyframes keep-alive {
+        to {
+          filter: hue-rotate(0.5deg);
+        }
+      }
+
+      .steps {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        max-width: 32rem;
+        padding: 12px 16px;
+        background: #fff;
+        border-radius: 8px;
+      }
+
+      .steps label {
+        display: block;
+      }
+
+      .bar {
+        position: fixed;
+        inset-inline: 0;
+        bottom: 0;
+        padding: 24px;
+        background: rgb(255 255 255 / 0.78);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Own box: the counter is a fixed-size flex item, so a change only redraws that small box. */
+      body.own-box .bar {
+        display: flex;
+      }
+
+      body.own-box .counter {
+        width: 8rem;
+      }
+    </style>
+  </head>
+  <body class="own-box">
+    <div class="backdrop"></div>
+
+    <form class="steps" id="controls">
+      <ol>
+        <li>Open Mission Control (F3 or swipe up), then close it. Repeat a few times.</li>
+        <li>Watch the counter in the bar at the bottom while the window zooms.</li>
+      </ol>
+      <p>Expected: the bar keeps its blur. Actual: the counter's box flashes white during the zoom.</p>
+      <label><input type="checkbox" name="own-box" checked /> Counter in its own fixed-size box (flex item)</label>
+      <label><input type="checkbox" name="workaround" /> Workaround: invisible animation on the background</label>
+    </form>
+
+    <div class="bar"><span class="counter" id="counter">0</span></div>
+
+    <script>
+      // ── Toggles: each checkbox is a class on <body> ──
+      const controls = document.getElementById("controls");
+      controls.addEventListener("change", ({ target }) => document.body.classList.toggle(target.name, target.checked));
+
+      // ── Counter: updated every animation frame, so a change is sure to land during the zoom ──
+      const counter = document.getElementById("counter");
+      const tick = (now) => {
+        counter.textContent = String(Math.round(now));
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

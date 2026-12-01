@@ -31,7 +31,7 @@ Notes on a WebKit rendering bug and its workaround.
 
 ## Ruled out
 
-- WebGL: a still CSS gradient in place of the visualiser canvas still flashes.
+- WebGL: a still CSS gradient in place of the visualiser canvas still flashes, and the test page needs no canvas at all.
 - The playlist panel and the album header: hiding either still flashes.
 - Safari vs the app's WKWebView: the standalone test page doesn't flash in either.
 - Window or canvas background colour (`tauri.conf.json` `backgroundColor`, black canvas).
@@ -72,6 +72,30 @@ Done with a temporary debug slider in `SeekBar.svelte`, with the original light-
 
 ## Test page
 
-- [expose-flash-repro.html](expose-flash-repro.html): a frosted bar and panel over a WebGL, 2D canvas, CSS or blank background, with toggles for the blur, what moves, how often it updates and the glows.
-- It has not reproduced the flash yet. Its default is an animated WebGL background; the "CSS gradient (still)" option, which matches the in-app test that flashed, has not been tried.
-- To load it in the app's dev build, copy it into `static/` (Vite won't serve `devdocs/`) and set `location.href = "/expose-flash-repro.html"` in Web Inspector. Don't commit the copy.
+- [webkit-backdrop-blur-mission-control-flash.html](../examples/webkit-backdrop-blur-mission-control-flash.html): a still CSS gradient, a fixed bar with `backdrop-filter: blur(16px)`, and a counter in the bar that changes every frame. Reproduces the flash in Safari.
+- Toggles: the counter in its own fixed-size box (a flex item, `width: 8rem`; on by default) or as plain text in the bar, and the workaround.
+- Results:
+  - Counter in its own box: its box flashes white. As plain text in the bar: no flash.
+  - The box flashes even when the counter is hidden (`visibility: hidden`) but still updating. The white area is what WebKit redraws, not what is drawn.
+  - An animated background (the workaround) stops it. Nothing changing: no flash. A plain white page: no visible flash (white on white).
+  - Not needed: WebGL, `brightness()`/`saturate()`, a border, a second blurred element, `will-change`, glows.
+- Theory: it goes wrong when only part of the blurred element is redrawn. Plain text in the bar likely redraws the whole line, which is most of the bar.
+- Earlier, larger versions of the page also showed: a thumb moved by `left` over a still track flashes the track to the left of the thumb, and once-a-second updates can still flash, but less reliably.
+- To load it in the app's dev build, copy it into `static/` (Vite won't serve `examples/`) and set `location.href = "/webkit-backdrop-blur-mission-control-flash.html"` in Web Inspector. Don't commit the copy.
+
+## WebKit report (draft)
+
+- Title: Part of a `backdrop-filter: blur()` element flashes white during the macOS Mission Control zoom when a child box repaints
+- Platform: macOS, Safari and WKWebView (Tauri).
+- Steps:
+  1. Open `webkit-backdrop-blur-mission-control-flash.html`.
+  2. Open Mission Control and close it again, a few times.
+  3. Watch the counter in the blurred bar while the window zooms.
+- Expected: the bar keeps its blurred backdrop through the zoom.
+- Actual: the counter's box is drawn white, with no backdrop, for the length of the zoom animation. The rest of the bar is fine.
+- Notes:
+  - The counter is a fixed-width flex item updated every animation frame. As plain inline text in the bar, it doesn't flash.
+  - It still flashes with the counter hidden (`visibility: hidden`) but updating, so it follows the repainted area, not what is drawn.
+  - Needs a still backdrop. Any compositor animation behind the bar, even `filter: hue-rotate()` between 0 and 0.5 degrees, stops it (tick the checkbox).
+  - Needs blur. `brightness()` and `saturate()` alone don't flash.
+  - No `visibilitychange`, `resize`, focus or `devicePixelRatio` change reaches the page during Mission Control, so pages can't pause updates around it.
