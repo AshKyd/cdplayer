@@ -81,6 +81,13 @@
     background-color: transparent;
   }
 
+  /* akui's dark-theme inset glow (40% black shadow, 30% white highlight) is too strong on a bare
+     track with nothing else to carry it, so soften both lines for the seek bar only. */
+  :global([data-theme="dark"]) .slider {
+    --akui-glow-inset-top: inset 0 1px 0 rgba(0, 0, 0, 0.2);
+    --akui-glow-inset-bottom: inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+  }
+
   /* As wide as the album art (4.5rem) so the times line up with the cover below. */
   .time {
     flex: none;
