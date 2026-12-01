@@ -297,9 +297,7 @@
   bind:playlistVisible
   bind:volume={settings.volume}
   bind:coverOpen={isCoverOpen}
-  visualiserEnabled={settings.visualiserEnabled}
-  controlsTinted={settings.controlsTintEnabled}
-  visualiserId={settings.visualiserId}
+  visualiserEnabled={settings.visualiserEnabled}  visualiserId={settings.visualiserId}
   {visualiserOnly}
   readWaveform={(target) => active.readWaveform(target)}
   macTitlebar={isMac}

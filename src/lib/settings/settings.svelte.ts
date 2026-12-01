@@ -12,7 +12,7 @@ export interface SettingsValues {
   readonly visualiserEnabled: boolean;
   /** Which visualiser to draw (see `PRESET_NAMES`). */
   readonly visualiserId: VisualiserId;
-  /** Colour every window with the cover's colours, and tint the player's glass. Off, the app keeps the user's accent (akui's default blue). */
+  /** Colour every window with the cover's colours. Off, the app keeps the user's accent (akui's default blue). */
   readonly controlsTintEnabled: boolean;
   /** Last.fm account name. Empty means not signed in. */
   readonly lastFmUsername: string;
