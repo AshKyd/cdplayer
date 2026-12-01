@@ -237,7 +237,8 @@
   :global([data-theme="light"]) .player-frame {
     --glass-panel-tint: 82%;
     --glass-bar-tint: 78%;
-    --glass-tint-colour: oklch(0.96 0.035 var(--akui-hue, 263));
+    /* Near white with a hint of the hue: darker reads as muddy, and more chroma turns warm covers pink. */
+    --glass-tint-colour: oklch(0.993 0.02 var(--akui-hue, 263));
     --glass-backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
   }
 
