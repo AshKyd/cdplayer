@@ -54,6 +54,16 @@
   /** Butterchurn's own analyser size; `updateAudio` throws if given more. */
   const BUTTERCHURN_SAMPLES = 1024;
 
+  /**
+   * An invisible hue shift (half a degree, back and forth) kept running on the canvas. Without it, the seek bar's
+   * scrubber flashed white while playing during the macOS Exposé zoom: it sits in the controls bar, whose blurred
+   * `backdrop-filter` WebKit redraws wrongly mid-zoom when only the page changes. With a compositor animation running
+   * behind it, the redraw comes out right. A filter rather than opacity, so it doesn't fight the fade transition.
+   * See devdocs/expose-flash.md.
+   */
+  const KEEP_ALIVE_KEYFRAMES: Keyframe[] = [{ filter: "hue-rotate(0deg)" }, { filter: "hue-rotate(0.5deg)" }];
+  const KEEP_ALIVE_TIMING: KeyframeAnimationOptions = { duration: 2000, iterations: Infinity, direction: "alternate" };
+
   type Renderer = ReturnType<typeof butterchurn.createVisualizer>;
 
   let canvas: HTMLCanvasElement;
@@ -69,6 +79,7 @@
   onMount(() => {
     let disposed = false;
     let cleanup: (() => void) | undefined;
+    const keepAlive = canvas.animate(KEEP_ALIVE_KEYFRAMES, KEEP_ALIVE_TIMING);
 
     /** The canvas size to draw at: device pixels, scaled down if the canvas is big (see the constants above). */
     const size = () => {
@@ -152,6 +163,7 @@
 
     return () => {
       disposed = true;
+      keepAlive.cancel();
       cleanup?.();
     };
   });

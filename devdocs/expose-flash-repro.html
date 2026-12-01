@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Exposé flash repro</title>
+    <!--
+      Minimal test case for the white flash during the macOS Mission Control (Exposé) zoom.
+      See expose-flash.md. Open in Safari (or any WKWebView), play with the toggles, then open and close
+      Mission Control a few times and watch the frosted bar at the bottom.
+    -->
+    <style>
+      :root {
+        color-scheme: light;
+        font: 14px/1.4 -apple-system, system-ui, sans-serif;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #fff;
+        color: #222;
+        overflow: hidden;
+      }
+
+      /* ── Background ── */
+
+      #webgl-background,
+      #canvas-2d-background,
+      #css-background {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: none;
+      }
+
+      body[data-background="webgl"] #webgl-background,
+      body[data-background="canvas-2d"] #canvas-2d-background,
+      body[data-background="css"] #css-background,
+      body[data-background="static"] #css-background {
+        display: block;
+      }
+
+      #css-background {
+        background: conic-gradient(from 0deg, #f06, #fc0, #0c9, #09f, #c3f, #f06);
+      }
+
+      body[data-background="css"] #css-background {
+        animation: spin-hue 4s linear infinite;
+      }
+
+      @keyframes spin-hue {
+        to {
+          filter: hue-rotate(360deg);
+        }
+      }
+
+      /* ── Controls ── */
+
+      .controls {
+        position: fixed;
+        top: 16px;
+        left: 16px;
+        z-index: 2;
+        display: grid;
+        gap: 8px;
+        padding: 12px 16px;
+        max-width: calc(100% - 64px);
+        background: rgb(255 255 255 / 0.9);
+        border-radius: 8px;
+      }
+
+      .controls label {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* ── Frosted panel (the app's playlist panel: glass plus its own layer from will-change) ── */
+
+      .glass-panel {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        bottom: 112px;
+        left: 40%;
+        display: none;
+        padding: 12px 16px;
+        background: rgb(255 255 255 / 0.82);
+        border-radius: 8px;
+        will-change: transform, opacity;
+      }
+
+      body.panel .glass-panel {
+        display: block;
+      }
+
+      body.blur .glass-panel {
+        -webkit-backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+        backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+      }
+
+      /* ── Frosted bar (the app's light-mode controls bar) ── */
+
+      .glass-bar {
+        position: fixed;
+        inset-inline: 0;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 24px 16px;
+        background: rgb(255 255 255 / 0.78);
+        border-top: 1px solid rgb(0 0 0 / 0.1);
+      }
+
+      body.blur .glass-bar {
+        -webkit-backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+        backdrop-filter: brightness(1.8) saturate(1.4) blur(16px);
+      }
+
+      .time {
+        width: 4.5rem;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        color: #666;
+      }
+
+      /* ── Moving element ── */
+
+      .scrubber {
+        position: relative;
+        flex: 1;
+        height: 16px;
+        --thumb-w: 6px;
+        --gap: 4px;
+        /* Thumb centre, from --fraction (0–1), set from JS. */
+        --c: calc(var(--thumb-w) / 2 + var(--fraction, 0) * (100% - var(--thumb-w)));
+      }
+
+      .track {
+        position: absolute;
+        top: 5px;
+        height: 6px;
+        border-radius: 3px;
+        background: rgb(0 0 0 / 0.12);
+      }
+
+      .thumb {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: var(--thumb-w);
+        height: 16px;
+        border-radius: 3px;
+        background: #07f;
+      }
+
+      /* Split track: both pieces change width every update (the akui Slider's layout). */
+      .scrubber[data-mode="split"] .track-before {
+        left: 0;
+        width: max(0px, calc(var(--c) - var(--thumb-w) / 2 - var(--gap)));
+      }
+
+      .scrubber[data-mode="split"] .track-after {
+        left: calc(var(--c) + var(--thumb-w) / 2 + var(--gap));
+        right: 0;
+      }
+
+      /* Static track: one full-width piece that never changes; only the thumb moves. */
+      .scrubber:not([data-mode="split"]) .track-before {
+        left: 0;
+        right: 0;
+      }
+
+      .scrubber:not([data-mode="split"]) .track-after {
+        display: none;
+      }
+
+      .scrubber[data-mode="split"] .thumb,
+      .scrubber[data-mode="left"] .thumb {
+        left: calc(var(--c) - var(--thumb-w) / 2);
+      }
+
+      .scrubber[data-mode="transform"] {
+        container-type: inline-size;
+      }
+
+      .scrubber[data-mode="transform"] .thumb {
+        transform: translateX(calc(var(--fraction, 0) * (100cqw - var(--thumb-w))));
+        will-change: transform;
+      }
+
+      body.glow .track {
+        background: transparent;
+        box-shadow:
+          inset 0 1px 1px rgb(0 0 0 / 0.25),
+          inset 0 -1px 0 rgb(255 255 255 / 0.8);
+      }
+
+      body.glow .thumb {
+        box-shadow:
+          0 1px 2px rgb(0 0 0 / 0.3),
+          inset 0 1px 0 rgb(255 255 255 / 0.6);
+      }
+    </style>
+  </head>
+  <body data-background="webgl" class="blur panel">
+    <canvas id="webgl-background"></canvas>
+    <canvas id="canvas-2d-background"></canvas>
+    <div id="css-background"></div>
+
+    <div class="glass-panel">Playlist panel</div>
+
+    <form class="controls" id="controls">
+      <label>
+        Background
+        <select name="background">
+          <option value="webgl">WebGL (animated)</option>
+          <option value="canvas-2d">2D canvas (animated)</option>
+          <option value="css">CSS gradient (animated)</option>
+          <option value="static">CSS gradient (still)</option>
+          <option value="none">None (white page)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" name="thirtyFps" checked /> Background at 30 fps (like butterchurn)</label>
+      <label><input type="checkbox" name="blur" checked /> Backdrop blur on the bar and panel</label>
+      <label><input type="checkbox" name="panel" checked /> Frosted playlist panel (with will-change)</label>
+      <label>
+        Moving element
+        <select name="mode">
+          <option value="split">Split track that resizes (akui Slider)</option>
+          <option value="left">Static track, thumb moved with left</option>
+          <option value="transform">Static track, thumb on its own layer (transform)</option>
+          <option value="none">Nothing moves</option>
+        </select>
+      </label>
+      <label>
+        Updates
+        <select name="rate">
+          <option value="frame">Every frame (as in the app)</option>
+          <option value="second">Once a second</option>
+        </select>
+      </label>
+      <label><input type="checkbox" name="glow" /> Glows (box-shadow) on track and thumb</label>
+    </form>
+
+    <div class="glass-bar">
+      <span class="time" id="elapsed">0:00</span>
+      <div class="scrubber" id="scrubber" data-mode="split">
+        <div class="track track-before"></div>
+        <div class="track track-after"></div>
+        <div class="thumb"></div>
+      </div>
+      <span class="time">4:00</span>
+    </div>
+
+    <script type="module">
+      // ── Settings ──────────────────────────────────────────────────────────────
+      // Every control maps straight onto the page: a data attribute or class on <body> or the scrubber.
+
+      const TRACK_SECONDS = 240;
+      const controls = document.getElementById("controls");
+      const scrubber = document.getElementById("scrubber");
+      const elapsed = document.getElementById("elapsed");
+
+      const settings = { background: "webgl", mode: "split", rate: "frame", thirtyFps: true };
+
+      const applySettings = () => {
+        const form = new FormData(controls);
+        settings.background = String(form.get("background"));
+        settings.mode = String(form.get("mode"));
+        settings.rate = String(form.get("rate"));
+        settings.thirtyFps = form.has("thirtyFps");
+        document.body.dataset.background = settings.background;
+        document.body.classList.toggle("blur", form.has("blur"));
+        document.body.classList.toggle("panel", form.has("panel"));
+        document.body.classList.toggle("glow", form.has("glow"));
+        scrubber.dataset.mode = settings.mode;
+      };
+      controls.addEventListener("change", applySettings);
+      applySettings();
+
+      // ── Backgrounds ───────────────────────────────────────────────────────────
+      // WebGL draws on black, like butterchurn. The 2D canvas draws something similar without WebGL.
+
+      const sizeCanvas = (canvas) => {
+        const width = Math.round(canvas.clientWidth * devicePixelRatio);
+        const height = Math.round(canvas.clientHeight * devicePixelRatio);
+        if (canvas.width === width && canvas.height === height) return;
+        canvas.width = width;
+        canvas.height = height;
+      };
+
+      const createWebglRenderer = (canvas) => {
+        const gl = canvas.getContext("webgl2");
+        if (!gl) return () => {};
+        const compile = (type, source) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          return shader;
+        };
+        const program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, `#version 300 es
+          in vec2 position;
+          void main() { gl_Position = vec4(position, 0.0, 1.0); }`));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, `#version 300 es
+          precision highp float;
+          uniform vec2 size;
+          uniform float time;
+          out vec4 colour;
+          void main() {
+            vec2 point = (gl_FragCoord.xy - size / 2.0) / size.y;
+            float ring = sin(length(point) * 12.0 - time * 3.0);
+            vec3 hue = 0.5 + 0.5 * cos(time + point.xyx * 4.0 + vec3(0.0, 2.0, 4.0));
+            colour = vec4(hue * smoothstep(-0.2, 1.0, ring), 1.0);
+          }`));
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        const position = gl.getAttribLocation(program, "position");
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+        const sizeUniform = gl.getUniformLocation(program, "size");
+        const timeUniform = gl.getUniformLocation(program, "time");
+        return (seconds) => {
+          sizeCanvas(canvas);
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          gl.uniform2f(sizeUniform, canvas.width, canvas.height);
+          gl.uniform1f(timeUniform, seconds);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        };
+      };
+
+      const createCanvas2dRenderer = (canvas) => {
+        const context = canvas.getContext("2d");
+        return (seconds) => {
+          sizeCanvas(canvas);
+          const { width, height } = canvas;
+          context.fillStyle = "#000";
+          context.fillRect(0, 0, width, height);
+          Array.from({ length: 12 }).forEach((_, index) => {
+            const angle = seconds + (index / 12) * Math.PI * 2;
+            context.fillStyle = `hsl(${(index * 30 + seconds * 60) % 360} 90% 55%)`;
+            context.beginPath();
+            context.arc(width / 2 + Math.cos(angle) * width * 0.3, height / 2 + Math.sin(angle) * height * 0.3, height * 0.12, 0, Math.PI * 2);
+            context.fill();
+          });
+        };
+      };
+
+      const drawWebgl = createWebglRenderer(document.getElementById("webgl-background"));
+      const drawCanvas2d = createCanvas2dRenderer(document.getElementById("canvas-2d-background"));
+
+      // ── Frame loop ────────────────────────────────────────────────────────────
+      // The app sets the play position every animation frame; "Once a second" rounds it down instead.
+
+      const formatClock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+      const startedAt = performance.now();
+      /** Butterchurn draws at 30 fps, skipping display frames until the next slot is due (2ms slack, as in the app). */
+      const BACKGROUND_FRAME_MS = 1000 / 30 - 2;
+      let lastBackgroundFrame = 0;
+
+      const tick = (now) => {
+        requestAnimationFrame(tick);
+        const seconds = (now - startedAt) / 1000;
+        const backgroundDue = !settings.thirtyFps || now - lastBackgroundFrame >= BACKGROUND_FRAME_MS;
+        if (backgroundDue) {
+          lastBackgroundFrame = now;
+          if (settings.background === "webgl") drawWebgl(seconds);
+          if (settings.background === "canvas-2d") drawCanvas2d(seconds);
+        }
+        if (settings.mode === "none") return;
+        const playedSeconds = seconds % TRACK_SECONDS;
+        const shownSeconds = settings.rate === "second" ? Math.floor(playedSeconds) : playedSeconds;
+        scrubber.style.setProperty("--fraction", String(shownSeconds / TRACK_SECONDS));
+        elapsed.textContent = formatClock(shownSeconds);
+      };
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>
