@@ -24,7 +24,7 @@ The player window, built with [svelte-akui](https://github.com/ashkyd/svelte-aku
 - The text changes with `wipeIn` and `wipeOut` (`src/lib/transitions/wipe.ts`, both left to right with `clip-path`, so the old text is erased exactly where the new text is revealed): the old and new text are absolutely positioned in the same box (each centres its own text, so nothing shifts when the old one is removed; the clip path has 1rem of vertical bleed so wrapped text isn't cut) and the block is keyed on heading and details. While a disc track is current, the page passes `track` (`{ title, artist }`) to the album header (through `AppControls`): the title replaces the album name and the artist (the track's own, else the album's) follows it, all in `CopyfitText`. MusicBrainz gives a year for the release only, so there is no per-track year and none is shown for a track. Files already show their name as the heading.
 - `src/lib/components/CopyfitText/`: `CopyfitText.svelte` (text that wraps to `maxLines` lines, then scales down to fit its box) and `copyfitScale.ts` (picks the scale). Used for the album title and the artist line.
 - `src/lib/components/TransportControls/TransportControls.svelte`: previous, play/pause, next and eject buttons.
-- `src/lib/components/SeekBar/SeekBar.svelte`: the progress bar and times.
+- `src/lib/components/SeekBar/SeekBar.svelte`: the progress bar and times. Its slider sits in a `{#key trackKey}` block (`PlayerView` passes `currentTrackNumber` through `AppControls`), so on a track change the scrubber jumps straight to the start instead of animating back.
 - `src/lib/playback/format.ts`: `formatClock()` (`m:ss`, or `h:mm:ss` from one hour up).
 
 ## What shows for each status

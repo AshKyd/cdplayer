@@ -32,6 +32,8 @@
     durationSeconds?: number;
     /** The seek bar can't be used: nothing to show, or nothing playing. */
     seekDisabled?: boolean;
+    /** Identifies the current track, so the seek bar jumps to the start without animating when it changes. */
+    trackKey?: unknown;
     /** Whether the playlist is shown. The playlist button flips it. */
     playlistVisible?: boolean;
     /** The playlist button is offered. A playlist of one item has nothing to hide. */
@@ -68,6 +70,7 @@
     positionSeconds = 0,
     durationSeconds = 0,
     seekDisabled = false,
+    trackKey = null,
     playlistVisible = $bindable(true),
     playlistToggleable = true,
     playPauseOnly = false,
@@ -116,7 +119,7 @@
     <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" onclick={onsettings} />
   </div>
   <div class="seek" inert={playPauseOnly}>
-    <SeekBar {positionSeconds} {durationSeconds} disabled={seekDisabled} {onseek} />
+    <SeekBar {positionSeconds} {durationSeconds} disabled={seekDisabled} {trackKey} {onseek} />
   </div>
 </header>
 

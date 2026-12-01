@@ -184,6 +184,7 @@
         {positionSeconds}
         {durationSeconds}
         {seekDisabled}
+        trackKey={currentTrackNumber}
         bind:playlistVisible
         playlistToggleable={hasPlaylist}
         {playPauseOnly}
