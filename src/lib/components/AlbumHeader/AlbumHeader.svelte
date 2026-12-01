@@ -142,7 +142,8 @@
     border: 0;
     border-radius: 5px;
     cursor: pointer;
-    background: var(--akui-bg-secondary);
+    /* A faint tint of the text colour rather than a solid fill, so the window's background shows through in both themes. */
+    background: color-mix(in srgb, var(--akui-fg-secondary) 12%, transparent);
     color: var(--akui-fg-secondary);
   }
 
