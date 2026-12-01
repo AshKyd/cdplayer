@@ -37,9 +37,10 @@ log = "0.4"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# SCSI pass-through for drive speed on Windows (see `volumes/drive_speed/windows.rs`). Same version as cd-da-reader's.
+# SCSI pass-through for drive speed on Windows (see `volumes/drive_speed/windows.rs`), and MCI for eject
+# (`disc/eject.rs`). Same version as cd-da-reader's.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_IO"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_IO"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

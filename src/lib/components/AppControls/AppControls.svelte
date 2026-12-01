@@ -38,10 +38,15 @@
     playlistToggleable?: boolean;
     /** Keeps only the play/pause button interactive; album art, seek bar and other buttons stay visible but inert. */
     playPauseOnly?: boolean;
+    /** Offers the eject button: paused, with a disc in the drive. */
+    canEject?: boolean;
+    /** The eject has been asked for and the drive hasn't answered yet. */
+    ejecting?: boolean;
     onopencover?: () => void;
     onprevious?: () => void;
     onplaypause?: () => void;
     onnext?: () => void;
+    oneject?: () => void;
     /** Called with the chosen time when the seek thumb is released. */
     onseek?: (seconds: number) => void;
     onsettings?: () => void;
@@ -66,10 +71,13 @@
     playlistVisible = $bindable(true),
     playlistToggleable = true,
     playPauseOnly = false,
+    canEject = false,
+    ejecting = false,
     onopencover,
     onprevious = noop,
     onplaypause = noop,
     onnext = noop,
+    oneject = noop,
     onseek = noop,
     onsettings = noop,
   }: Props = $props();
@@ -87,9 +95,12 @@
       {canPrevious}
       {canNext}
       {playPauseOnly}
+      {canEject}
+      {ejecting}
       {onprevious}
       {onplaypause}
       {onnext}
+      {oneject}
     />
   </div>
   <div class="window-buttons" inert={playPauseOnly}>

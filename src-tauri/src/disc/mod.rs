@@ -3,6 +3,7 @@
 //! Sector addresses are the crate's LBAs, exactly as reported by its TOC. The protocol only
 //! ever adds offsets to them, so their origin doesn't matter outside this module.
 
+pub mod eject;
 #[cfg(test)]
 pub mod fake;
 pub mod reader;

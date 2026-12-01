@@ -53,6 +53,8 @@ enum Request {
     Read { start_sector: i32, sector_count: u32, reply: Sender<ReadReply> },
     /// Open the drive, read the TOC of whichever disc is in it now, then release the drive.
     Reload { reply: Sender<Result<Toc, String>> },
+    /// Close the drive now, without waiting for `idle_close`, so the OS can eject the disc.
+    Release { reply: Sender<Result<(), String>> },
 }
 
 /// The TOC of the disc in the drive, or why there is none. Shared so `respond` can check it without
@@ -93,6 +95,12 @@ impl DiscHandle {
     /// Queued behind any read in progress, and blocks until done. The drive is released afterwards.
     pub fn reload(&self) -> Result<Toc, String> {
         self.request(|reply| Request::Reload { reply })
+    }
+
+    /// Closes the drive straight away, queued behind any read in progress. Called before an eject, since an
+    /// open handle stops the OS ejecting the disc. The next read opens it again.
+    pub fn release(&self) -> Result<(), String> {
+        self.request(|reply| Request::Release { reply })
     }
 
     /// Sends a request and waits for its answer, at most `watchdog`.
@@ -237,6 +245,10 @@ fn run_reader<Source: SectorSource>(
                     .unwrap_or_else(|message| Err(format!("the drive reader failed: {message}")));
                 let _ = reply.send(result);
             }
+            Request::Release { reply } => {
+                source = None;
+                let _ = reply.send(Ok(()));
+            }
         }
     }
 }
@@ -352,6 +364,18 @@ mod tests {
         let clone = original.clone();
         assert!(clone.read_sectors(0, 1).is_ok());
         assert!(original.read_sectors(1, 1).is_ok());
+    }
+
+    #[test]
+    fn release_closes_the_drive_at_once_and_the_next_read_reopens_it() {
+        let drive = FakeDrive::with_disc(vec![]);
+        // An idle time no test reaches, so only `release` can close the drive.
+        let handle = reader_for(&drive, Duration::from_secs(60));
+        handle.read_sectors(0, 1).unwrap();
+        assert_eq!(drive.open_sessions(), 1);
+        handle.release().unwrap();
+        assert_eq!(drive.open_sessions(), 0);
+        assert!(handle.read_sectors(1, 1).is_ok());
     }
 
     #[test]

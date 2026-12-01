@@ -61,6 +61,10 @@
     macTitlebar?: boolean;
     /** Keeps only the play/pause button interactive; all other player controls stay visible but inert. */
     playPauseOnly?: boolean;
+    /** Offers the eject button: paused, with a disc in the drive. */
+    canEject?: boolean;
+    /** The eject has been asked for and the drive hasn't answered yet. */
+    ejecting?: boolean;
     /** Optional status banners or hints shown above the track table. */
     notices?: Snippet;
     /** Optional overlay rendered above the player chrome inside the frame. */
@@ -69,6 +73,7 @@
     onprevious?: () => void;
     onplaypause?: () => void;
     onnext?: () => void;
+    oneject?: () => void;
     onseek?: (seconds: number) => void;
     onsettings?: () => void;
   }
@@ -102,12 +107,15 @@
     contained = false,
     macTitlebar = false,
     playPauseOnly = false,
+    canEject = false,
+    ejecting = false,
     notices,
     overlay,
     onplayrow = noop,
     onprevious = noop,
     onplaypause = noop,
     onnext = noop,
+    oneject = noop,
     onseek = noop,
     onsettings = noop,
   }: Props = $props();
@@ -179,10 +187,13 @@
         bind:playlistVisible
         playlistToggleable={hasPlaylist}
         {playPauseOnly}
+        {canEject}
+        {ejecting}
         onopencover={() => setCoverOpen(true)}
         {onprevious}
         {onplaypause}
         {onnext}
+        {oneject}
         {onseek}
         {onsettings}
       />

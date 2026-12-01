@@ -1,4 +1,4 @@
-use crate::disc::{Toc, reader::DiscHandle};
+use crate::disc::{Toc, eject, reader::DiscHandle};
 use crate::files::{self, FileRegistry, FileTag, OpenedFile};
 use crate::volumes::drive_speed::{self, DriveSpeed, OpticalMedia};
 use crate::volumes::optical::{self, OpticalVolume};
@@ -17,6 +17,20 @@ pub async fn get_toc(state: State<'_, DiscState>) -> Result<Toc, String> {
     tauri::async_runtime::spawn_blocking(move || disc.reload())
         .await
         .map_err(|error| error.to_string())?
+}
+
+/// Ejects the disc in the drive (audio, data or MP3 CD). The reader lets go of the drive first, since an open
+/// handle stops the OS ejecting. Files on the disc must already be closed; the frontend only offers eject when
+/// paused, and a paused `FilePlayer` holds no file open. Blocks on the drive, so it runs off the async runtime.
+#[tauri::command]
+pub async fn eject_disc(state: State<'_, DiscState>) -> Result<(), String> {
+    let disc = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        disc.release()?;
+        eject::eject_disc()
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Opens an audio file for decoding. Its audio is then read in chunks over the `file-track` protocol.

@@ -40,6 +40,7 @@ The Rust backend bridges the gap between raw hardware and the web view. Details:
 * **No WAV Wrapping:** Chunks are returned as headerless PCM. The frontend already knows the format (CD audio is always 16-bit/44.1kHz/stereo), and converts the samples itself, so `decodeAudioData()` is not used.
 * **Chunk Serving:** Uses Tauri's custom URI scheme with an explicit sector range, e.g. `cd-track://localhost/track/1?start=0&count=375` (on Windows and Android the scheme is served as `http://cd-track.localhost`, so the frontend gets the root URL from Tauri rather than hardcoding it). Each request is one blocking drive read, run on a single dedicated reader thread so reads never overlap.
 * **Drive Speed:** Audio CDs are read at the drive's maximum speed. Playback needs 1x (150 KB/s) as a bare minimum, and reads must be faster than real time to build a lead. MP3 discs are read slowly once the lead is full, so the drive doesn't spin up and down ([drive-speed.md](drive-speed.md)).
+* **Eject:** `eject_disc` releases the reader's drive handle and runs the OS eject. The eject button and `DiscEjector` are JS ([eject.md](eject.md)).
 
 ### 3.2. The Web Frontend (The Presentation & Audio Routing Layer)
 The frontend handles playback, gapless transitions, and visualizations, treating the dynamic Rust stream just like a standard web file fetch.

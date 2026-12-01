@@ -45,6 +45,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - A panic inside a request (in the drive code) fails that request with "the drive reader failed: ...". The thread carries on and opens the drive again for the next one.
 - `DiscHandle::reload()` opens the drive, reads the TOC and releases the drive, so a swapped or ejected disc is noticed. It drops any open source before opening, because two handles on one drive can conflict.
 - `DiscHandle::current_toc()` returns the TOC from the last open, or the reason there is no disc. It does not touch the drive or wait for reads.
+- `DiscHandle::release()` closes the drive straight away, queued behind any read. `eject_disc` calls it before ejecting ([eject.md](eject.md)). The next read opens the drive again.
 - Having no disc is not a failure. The handle still works: reads return "no disc", `current_toc()` returns the error, and a later `reload()` can find a disc.
 
 ## `get_toc` command
