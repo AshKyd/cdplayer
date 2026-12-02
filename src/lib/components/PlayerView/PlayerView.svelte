@@ -63,7 +63,7 @@
     macTitlebar?: boolean;
     /** Keeps only the play/pause button interactive; all other player controls stay visible but inert. */
     playPauseOnly?: boolean;
-    /** Offers the eject button: paused, with a disc in the drive. */
+    /** Offers the eject button: paused or stopped, with a disc in the drive. */
     canEject?: boolean;
     /** The eject has been asked for and the drive hasn't answered yet. */
     ejecting?: boolean;

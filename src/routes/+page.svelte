@@ -14,6 +14,7 @@
   import { WebAudioHandler } from "$lib/playback/WebAudioHandler";
   import { DiscDriveSpeed } from "$lib/drive/DiscDriveSpeed";
   import { DiscEjector } from "$lib/drive/DiscEjector.svelte";
+  import { canEject } from "$lib/drive/canEject";
   import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
   import { notifications, updateNotifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
@@ -221,17 +222,17 @@
       ? filePlayer.tracks.length === 0
       : isNothingToShow || !hasPlayableTrack || !isDiscReady(player.status),
   );
-  /**
-   * Eject is offered only while paused: nothing is reading the drive then, so the OS can eject straight away.
-   * Dropped files may not be on a disc at all, so in files mode the paused file must be on the loaded disc.
-   */
-  const canEject = $derived.by(() => {
-    if (active.status !== "paused") return false;
-    if (!filesMode) return true;
-    const { current } = filePlayer;
-    const { loaded } = volumeLoader;
-    return Boolean(current && loaded && isInside(normalisePath(current.path), normalisePath(loaded.mount_path)));
-  });
+  /** Eject is offered while paused or stopped, and in files mode only for files on the loaded disc. */
+  const isEjectOffered = $derived(
+    canEject({
+      mode,
+      cdStatus: player.status,
+      fileStatus: filePlayer.status,
+      currentFilePath: filePlayer.current?.path ?? null,
+      playlistPaths: filePlayer.tracks.map(({ path }) => path),
+      loadedMountPath: volumeLoader.loaded?.mount_path ?? null,
+    }),
+  );
   /** What the system media keys do, acting on whichever player is showing when the key is pressed. */
   const mediaKeyControls = nowPlayingControls({
     resume: () => active.resume(),
@@ -305,7 +306,7 @@
   onprevious={() => void active.previous()}
   onplaypause={() => void active.playPause()}
   onnext={() => void active.next()}
-  {canEject}
+  canEject={isEjectOffered}
   ejecting={discEjector.ejecting}
   oneject={() => void discEjector.eject()}
   onseek={(seconds) => void active.seek(seconds)}

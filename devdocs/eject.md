@@ -8,7 +8,8 @@ Ejects the disc in the drive from an eject button, for audio, data and MP3 CDs.
 - `src-tauri/src/commands.rs`: the `eject_disc` command.
 - `src/lib/drive/DiscEjector.svelte.ts`: `DiscEjector`, which calls the command.
 - `src/lib/components/TransportControls/TransportControls.svelte`: the button (see [ui.md](ui.md)).
-- `src/routes/+page.svelte`: decides when the button shows (`canEject`) and wires `DiscEjector` to the watchers.
+- `src/lib/drive/canEject.ts`: `canEject()`, which decides when the button shows.
+- `src/routes/+page.svelte`: passes the players' state to `canEject()` and wires `DiscEjector` to the watchers.
 
 ## Rust
 
@@ -27,17 +28,18 @@ Ejects the disc in the drive from an eject button, for audio, data and MP3 CDs.
 
 ## When the button shows
 
-- Only while the active player is paused. A paused `CDPlayer` reads nothing, and a paused `FilePlayer` holds no file open, so nothing in the app blocks the eject.
-- In files mode, only when the paused file is on the loaded disc. Dropped files may not be on a disc.
+- Only while the active player is paused or stopped (including when an album finishes). Then `CDPlayer` reads nothing and `FilePlayer` holds no file open, so nothing in the app blocks the eject.
+- In files mode, only for files on the loaded disc: the paused file, or any playlist file when stopped. Dropped files may not be on a disc.
 - The players treat it like a hardware eject, which keeps the resume point: the same disc put back carries on.
 
 ## Tests
 
+- `canEject.test.ts`: paused and stopped CDs and disc files, playing, no disc, and dropped files.
 - `DiscEjector.svelte.test.ts`: success, a second press while ejecting, a refused eject, and a command that never answers.
 - `eject.rs`: the program runner (success, a failure with its message, a stuck program killed at the timeout, a missing program).
 - `reader.rs`: `release()` closes the drive at once and the next read opens it again.
 
 ## Limits
 
-- Not offered while playing, stopped or with nothing loaded.
+- Not offered while playing, loading or buffering, or with nothing loaded.
 - An app outside this one holding the disc open can still stop the eject; the OS's error is shown in the toast.
