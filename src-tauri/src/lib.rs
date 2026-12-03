@@ -56,6 +56,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_toc,
+            commands::get_cd_text,
             commands::eject_disc,
             commands::open_audio_file,
             commands::close_audio_file,

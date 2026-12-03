@@ -41,7 +41,7 @@ struct SgIoHeader {
     info: u32,
 }
 
-struct Drive(File);
+pub(crate) struct Drive(File);
 
 impl mmc::Scsi for Drive {
     fn execute(&self, cdb: &[u8], transfer: mmc::Transfer) -> std::io::Result<()> {
@@ -90,7 +90,8 @@ impl mmc::Scsi for Drive {
 
 /// Only `/dev/srN`, since the page passes the path. Opened read-write: the kernel only lets the speed commands
 /// through on a writable open (a user in the `cdrom` group can). Non-blocking, so it opens with the tray open.
-fn open_drive(device: &str) -> Result<Drive, String> {
+/// Also used by `disc::cd_text`.
+pub(crate) fn open_drive(device: &str) -> Result<Drive, String> {
     let is_drive = device.strip_prefix("/dev/sr").is_some_and(|number| {
         !number.is_empty() && number.chars().all(|character| character.is_ascii_digit())
     });

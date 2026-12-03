@@ -42,8 +42,8 @@ Uses the Dexie key/value cache (`src/lib/cache/keyValueCache.ts`: `KeyValueCache
 ## In the player
 
 - `CDPlayer` revokes the cover's blob URL (`revokeCoverUrl`) when the disc changes or is removed, and when a lookup finishes for a disc that is no longer current.
-- `CDPlayer.metadata` is the result, or `null`. `metadataError` holds the reason when nothing was found.
-- `trackTitle(track)` returns the MusicBrainz name, or "Track N" (and "Data track" for a data track). `trackArtist(track)` returns the track's own artist only when it differs from the album's, which is how a compilation shows an Artist column.
+- `CDPlayer.metadata` is the result (or the CD-Text fallback), or `null`. `metadataError` holds the reason when neither found anything.
+- `trackTitle(track)` returns the MusicBrainz or CD-Text name, or "Track N" (and "Data track" for a data track). `trackArtist(track)` returns the track's own artist only when it differs from the album's, which is how a compilation shows an Artist column.
 - A failed lookup is not an error state: the player becomes `ready` with generic names. The page does not show the reason; `metadataError` keeps it for the debug log.
 
 ## Limits
@@ -51,8 +51,8 @@ Uses the Dexie key/value cache (`src/lib/cache/keyValueCache.ts`: `KeyValueCache
 - The first matching release is used, with no way to choose another. Reissues and regional pressings may differ in names.
 - No fuzzy match by TOC (`?toc=`) when the exact disc ID is unknown, and no link to add an unknown disc to MusicBrainz.
 - No custom `User-Agent`. The webview's may be throttled by MusicBrainz. `tauri-plugin-http` (called from JS) would allow one.
-- Every lookup tells MusicBrainz which disc is in the drive. The `musicBrainzEnabled` setting ([settings.md](settings.md)) turns lookups off: `CDPlayer` then skips the lookup entirely.
-- CD-TEXT is not read.
+- Every lookup tells MusicBrainz which disc is in the drive. The `musicBrainzEnabled` setting ([settings.md](settings.md)) turns lookups off: `CDPlayer` then skips the lookup entirely and only reads CD-Text.
+- When the lookup finds nothing, `CDPlayer` falls back to the disc's CD-Text ([cd-text.md](cd-text.md)).
 - MusicBrainz's live service is free for non-commercial use only.
 
 ## Tests

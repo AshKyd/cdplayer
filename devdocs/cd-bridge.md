@@ -14,7 +14,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 ## Disc access
 
 - Uses the `cd-da-reader` crate (MIT). No native C libraries.
-- `Disc::open_default()` opens the first drive with an audio CD.
+- `Disc::open_default()` opens the first drive with an audio CD, and keeps its path for the CD-Text read.
 - `Disc::read_toc()` returns a `Toc`: `tracks` and `leadout_sector`.
 - `Track` has `number`, `first_sector`, `last_sector` and `is_audio`.
 - A track ends where the next one starts, or at the lead-out. Before a data session, 11,400 sectors (`SESSION_GAP_SECTORS`) are left out.
@@ -45,6 +45,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - A panic inside a request (in the drive code) fails that request with "the drive reader failed: ...". The thread carries on and opens the drive again for the next one.
 - `DiscHandle::reload()` opens the drive, reads the TOC and releases the drive, so a swapped or ejected disc is noticed. It drops any open source before opening, because two handles on one drive can conflict.
 - `DiscHandle::current_toc()` returns the TOC from the last open, or the reason there is no disc. It does not touch the drive or wait for reads.
+- `DiscHandle::read_cd_text()` queues a raw CD-Text read for the known disc (`get_cd_text`, [cd-text.md](cd-text.md)). Like a read, it opens the drive if needed and is refused with "the disc changed" for another disc. A failure keeps the drive open, since it usually just means the disc has no CD-Text.
 - `DiscHandle::release()` closes the drive straight away, queued behind any read. `eject_disc` calls it before ejecting ([eject.md](eject.md)). The next read opens the drive again.
 - Having no disc is not a failure. The handle still works: reads return "no disc", `current_toc()` returns the error, and a later `reload()` can find a disc.
 
@@ -82,7 +83,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - No push notification of insert or eject. The frontend polls `get_toc`, see [disc-watcher.md](disc-watcher.md).
 - Only the first drive with an audio CD is used. There is no drive selection.
 - No re-read and compare (no verification of audio the drive reports as read fine), and no interpolation over unreadable sectors: they are silent.
-- No CD-TEXT. No MusicBrainz Disc ID yet.
+- CD-Text is returned raw and parsed in JS ([cd-text.md](cd-text.md)).
 - The first read after idle can take a few seconds while the drive spins up.
 - During playback the drive is open while chunks are read and for 1 s after, so an eject can still be refused for a moment. If it succeeds, the next read fails and playback stops.
 - That an open handle blocks eject on macOS is the expected cause, not confirmed on hardware. Check by ejecting while idle.

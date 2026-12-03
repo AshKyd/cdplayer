@@ -19,6 +19,18 @@ pub async fn get_toc(state: State<'_, DiscState>) -> Result<Toc, String> {
         .map_err(|error| error.to_string())?
 }
 
+/// The raw CD-Text of the disc `get_toc` last found, as bytes (an `ArrayBuffer` in JS), parsed by
+/// `$lib/metadata/cdText`. Empty when the disc has none; an error when the drive refuses, which for most
+/// drives also means none. Queued on the reader thread, so it runs off the async runtime.
+#[tauri::command]
+pub async fn get_cd_text(state: State<'_, DiscState>) -> Result<tauri::ipc::Response, String> {
+    let disc = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || disc.read_cd_text())
+        .await
+        .map_err(|error| error.to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
 /// Ejects the disc in the drive (audio, data or MP3 CD). The reader lets go of the drive first, since an open
 /// handle stops the OS ejecting. Files on the disc must already be closed; the frontend only offers eject when
 /// paused, and a paused `FilePlayer` holds no file open. Blocks on the drive, so it runs off the async runtime.

@@ -44,6 +44,13 @@ impl FakeDisc {
     pub fn byte_for(sector: i32) -> u8 {
         (sector % 250) as u8 + 1
     }
+
+    /// The fake's CD-Text reply: a header and one (meaningless) pack.
+    pub fn cd_text() -> Vec<u8> {
+        let mut reply = vec![0, 20, 0, 0];
+        reply.extend([0x80; 18]);
+        reply
+    }
 }
 
 impl SectorSource for FakeDisc {
@@ -55,6 +62,10 @@ impl SectorSource for FakeDisc {
             }
             Ok(sectors.flat_map(|sector| vec![Self::byte_for(sector); SECTOR_BYTES]).collect())
         })
+    }
+
+    fn read_cd_text(&self) -> Result<Vec<u8>, String> {
+        Ok(Self::cd_text())
     }
 }
 
@@ -145,6 +156,10 @@ impl SectorSource for DriveSession {
             panic!("fake drive panicked");
         }
         self.disc.read_sectors(start_sector, sector_count, deadline)
+    }
+
+    fn read_cd_text(&self) -> Result<Vec<u8>, String> {
+        self.disc.read_cd_text()
     }
 }
 

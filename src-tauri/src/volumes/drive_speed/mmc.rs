@@ -1,6 +1,6 @@
 //! The MMC (SCSI multimedia) commands for drive speed, shared by Linux (SG_IO) and Windows (SPTI). Each platform
 //! only supplies a `Scsi` transport; building the commands and reading the replies happens here, so it is tested
-//! with a fake drive on any OS.
+//! with a fake drive on any OS. `disc::cd_text` sends READ TOC through the same `Scsi` transport.
 //!
 //! - GET CONFIGURATION (0x46): the current profile, which says whether a CD, DVD or Blu-ray is in.
 //! - SET CD SPEED (0xBB): the speed for CDs.

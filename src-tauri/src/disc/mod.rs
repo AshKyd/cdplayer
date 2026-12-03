@@ -3,12 +3,13 @@
 //! Sector addresses are the crate's LBAs, exactly as reported by its TOC. The protocol only
 //! ever adds offsets to them, so their origin doesn't matter outside this module.
 
+pub mod cd_text;
 pub mod eject;
 #[cfg(test)]
 pub mod fake;
 pub mod reader;
 
-use cd_da_reader::{CdReader, ReadOptions, ReadSpeed};
+use cd_da_reader::{CdReader, CdReaderError, ReadOptions, ReadSpeed};
 use serde::Serialize;
 use std::{fmt::Debug, time::Instant};
 
@@ -40,6 +41,8 @@ pub struct Toc {
 pub struct Disc {
     reader: CdReader,
     read_options: ReadOptions,
+    /// The drive's device path as the crate names it (`disk6`, `/dev/sr0`, `\\.\E:`), for `cd_text`.
+    drive_path: String,
 }
 
 fn describe(error: impl Debug) -> String {
@@ -47,11 +50,14 @@ fn describe(error: impl Debug) -> String {
 }
 
 impl Disc {
-    /// Opens the first drive that contains an audio CD.
+    /// Opens the first drive that contains an audio CD. Picks the drive the same way as the crate's
+    /// `CdReader::open_default`, but keeps its path, which the crate doesn't expose once opened.
     pub fn open_default() -> Result<Self, String> {
-        let reader = CdReader::open_default().map_err(describe)?;
+        let drives = CdReader::list_drives().map_err(describe)?;
+        let drive = drives.iter().find(|drive| drive.has_audio_cd).ok_or_else(|| describe(CdReaderError::NoUsableDrive))?;
+        let reader = CdReader::open(drive).map_err(describe)?;
         let read_options = ReadOptions::default().with_read_speed(ReadSpeed::CustomMultiplier(REQUESTED_READ_SPEED));
-        Ok(Self { reader, read_options })
+        Ok(Self { reader, read_options, drive_path: drive.path.clone() })
     }
 
     pub fn read_toc(&self) -> Result<Toc, String> {
@@ -83,14 +89,21 @@ impl Disc {
 
 }
 
-/// Where the reader thread gets sectors from: the real `Disc`, or a fake in tests.
+/// Where the reader thread gets sectors and CD-Text from: the real `Disc`, or a fake in tests.
 pub trait SectorSource {
     /// Reads `sector_count` raw 16-bit/44.1kHz stereo PCM sectors (2352 bytes each), blocking.
     /// Gives up once `deadline` has passed, rather than retrying a failing disc for minutes.
     fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String>;
+
+    /// The disc's raw CD-Text reply (see `cd_text`), unparsed. Empty when the drive says there is none.
+    fn read_cd_text(&self) -> Result<Vec<u8>, String>;
 }
 
 impl SectorSource for Disc {
+    fn read_cd_text(&self) -> Result<Vec<u8>, String> {
+        cd_text::read_cd_text(&self.drive_path)
+    }
+
     /// The crate already retries each read (4 attempts, shrinking the request); sectors that still
     /// fail are replaced with silence, see `read_salvaging`.
     fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String> {

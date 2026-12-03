@@ -135,6 +135,7 @@
     "bootstrap-icons": "^1.13.2",
     "butterchurn": "^3.0.0-beta.5",
     "butterchurn-presets": "^3.0.0-beta.4",
+    "crc": "^4.3.2",
     "dexie": "^4.4.7",
     "node-vibrant": "^4.0.4",
     "svelte-akui": "github:ashkyd/svelte-akui"

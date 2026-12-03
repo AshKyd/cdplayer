@@ -17,6 +17,14 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 
+// The SCSI transport is shared with `disc::cd_text`, which sends its own command to the drive.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) use mmc::{Scsi, Transfer};
+#[cfg(target_os = "linux")]
+pub(crate) use linux::open_drive as open_scsi_drive;
+#[cfg(windows)]
+pub(crate) use windows::open_drive as open_scsi_drive;
+
 /// The kind of disc in the drive. Each has its own 1x rate, and macOS its own speed ioctls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -73,7 +73,10 @@ const setup = ({
   };
 
   const disc: { toc: Toc | null } = { toc };
-  const lookups = { loadMetadata: async (_toc: Toc): Promise<DiscMetadata> => metadataFor("First Album") };
+  const lookups = {
+    loadMetadata: async (_toc: Toc): Promise<DiscMetadata> => metadataFor("First Album"),
+    loadCdText: async (_toc: Toc): Promise<DiscMetadata | null> => null,
+  };
 
   const player = new CDPlayer({
     handler,
@@ -83,6 +86,7 @@ const setup = ({
       return disc.toc;
     },
     loadMetadata: (found) => lookups.loadMetadata(found),
+    loadCdText: (found) => lookups.loadCdText(found),
     prebufferSeconds,
     onDiscChange,
     resumeStore,
@@ -700,6 +704,7 @@ describe("CDPlayer", () => {
         handler: new WebAudioHandler({ createContext: () => new FakeAudioContext() as unknown as AudioContext }),
         loadToc: async () => toc,
         loadMetadata: lookup,
+        loadCdText: async () => null,
         isMetadataLookupEnabled: () => false,
         resumeStore: memoryResumeStore(),
       });
@@ -712,6 +717,69 @@ describe("CDPlayer", () => {
       expect(player.metadata).toBeNull();
       expect(player.metadataError).toBe("");
       expect(player.trackTitle(discTracks[0])).toBe("Track 1");
+    });
+
+    describe("CD-Text fallback", () => {
+      const cdTextMetadata: DiscMetadata = { ...metadataFor("Burnt Mix"), releaseId: "", year: "" };
+
+      it("uses CD-Text when MusicBrainz finds nothing", async () => {
+        const parts = setup();
+        parts.lookups.loadMetadata = async () => {
+          throw new Error("this disc is not on MusicBrainz");
+        };
+        parts.lookups.loadCdText = async () => cdTextMetadata;
+
+        await parts.ready();
+
+        expect(parts.player.status).toBe("ready");
+        expect(parts.player.metadata?.album).toBe("Burnt Mix");
+        expect(parts.player.metadataError).toBe("");
+      });
+
+      it("doesn't read CD-Text when MusicBrainz has the disc", async () => {
+        const parts = setup();
+        const readCdText = vi.fn(async () => cdTextMetadata);
+        parts.lookups.loadCdText = readCdText;
+
+        await parts.ready();
+
+        expect(readCdText).not.toHaveBeenCalled();
+        expect(parts.player.metadata?.album).toBe("First Album");
+      });
+
+      it("reads CD-Text even when lookups are turned off", async () => {
+        const lookup = vi.fn(async (_toc: Toc) => metadataFor("Never Asked"));
+        const player = new CDPlayer({
+          handler: new WebAudioHandler({ createContext: () => new FakeAudioContext() as unknown as AudioContext }),
+          loadToc: async () => toc,
+          loadMetadata: lookup,
+          loadCdText: async () => cdTextMetadata,
+          isMetadataLookupEnabled: () => false,
+          resumeStore: memoryResumeStore(),
+        });
+
+        await player.checkDisc();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lookup).not.toHaveBeenCalled();
+        expect(player.metadata?.album).toBe("Burnt Mix");
+      });
+
+      it("is ready with generic names when a CD-Text read never finishes", async () => {
+        const parts = setup();
+        parts.lookups.loadMetadata = async () => {
+          throw new Error("this disc is not on MusicBrainz");
+        };
+        parts.lookups.loadCdText = () => new Promise<DiscMetadata | null>(() => {});
+
+        await parts.ready();
+        expect(parts.player.status).toBe("loadingMetadata");
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        expect(parts.player.status).toBe("ready");
+        expect(parts.player.metadata).toBeNull();
+        expect(parts.player.metadataError).toBe("this disc is not on MusicBrainz");
+      });
     });
 
     it.each([true, false])("plays the disc once it is ready only when autoplay is on (%s)", async (autoplay) => {

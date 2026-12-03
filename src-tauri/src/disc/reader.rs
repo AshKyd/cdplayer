@@ -55,6 +55,8 @@ enum Request {
     Reload { reply: Sender<Result<Toc, String>> },
     /// Close the drive now, without waiting for `idle_close`, so the OS can eject the disc.
     Release { reply: Sender<Result<(), String>> },
+    /// Read the raw CD-Text of the known disc. Queued like a read, so it never talks to the drive mid-read.
+    ReadCdText { reply: Sender<Result<Vec<u8>, String>> },
 }
 
 /// The TOC of the disc in the drive, or why there is none. Shared so `respond` can check it without
@@ -95,6 +97,12 @@ impl DiscHandle {
     /// Queued behind any read in progress, and blocks until done. The drive is released afterwards.
     pub fn reload(&self) -> Result<Toc, String> {
         self.request(|reply| Request::Reload { reply })
+    }
+
+    /// The raw CD-Text of the disc last found by `reload()`, empty if it has none. Refused with "the disc changed"
+    /// if another disc is in the drive now. Queued behind any read in progress, and blocks until done.
+    pub fn read_cd_text(&self) -> Result<Vec<u8>, String> {
+        self.request(|reply| Request::ReadCdText { reply })
     }
 
     /// Closes the drive straight away, queued behind any read in progress. Called before an eject, since an
@@ -249,6 +257,14 @@ fn run_reader<Source: SectorSource>(
                 source = None;
                 let _ = reply.send(Ok(()));
             }
+            // A failure here usually just means the disc has no CD-Text, so the open drive is kept.
+            Request::ReadCdText { reply } => {
+                let result = catch_panic("cd-reader", || {
+                    open_if_needed(&mut source, open, toc).and_then(|source| source.read_cd_text())
+                })
+                .unwrap_or_else(|message| Err(format!("the drive reader failed: {message}")));
+                let _ = reply.send(result);
+            }
         }
     }
 }
@@ -265,16 +281,13 @@ fn open_and_record<Source>(
     result
 }
 
-/// Reads from the open source, first opening the drive if it was released. A drive opened again must
-/// hold the same disc as before, otherwise the sector numbers the caller has are for another disc.
-fn read_opening_if_needed<Source: SectorSource>(
-    source: &mut Option<Source>,
+/// The open source, first opening the drive if it was released. A drive opened again must hold the same disc
+/// as before, otherwise what the caller asks for (sector numbers, CD-Text) belongs to another disc.
+fn open_if_needed<'a, Source>(
+    source: &'a mut Option<Source>,
     open: &dyn Fn() -> Result<(Source, Toc), String>,
     shared: &SharedToc,
-    start_sector: i32,
-    sector_count: u32,
-    deadline: Instant,
-) -> ReadReply {
+) -> Result<&'a Source, String> {
     if source.is_none() {
         let known = shared.read().map_err(|_| "disc state is unavailable".to_string())?.clone()?;
         let (opened, toc) = open_and_record(open, shared)?;
@@ -283,10 +296,19 @@ fn read_opening_if_needed<Source: SectorSource>(
         }
         *source = Some(opened);
     }
-    match source {
-        Some(source) => source.read_sectors(start_sector, sector_count, deadline),
-        None => Err("no disc".to_string()),
-    }
+    source.as_ref().ok_or_else(|| "no disc".to_string())
+}
+
+/// Reads from the open source, first opening the drive if it was released (see `open_if_needed`).
+fn read_opening_if_needed<Source: SectorSource>(
+    source: &mut Option<Source>,
+    open: &dyn Fn() -> Result<(Source, Toc), String>,
+    shared: &SharedToc,
+    start_sector: i32,
+    sector_count: u32,
+    deadline: Instant,
+) -> ReadReply {
+    open_if_needed(source, open, shared)?.read_sectors(start_sector, sector_count, deadline)
 }
 
 #[cfg(test)]
@@ -376,6 +398,26 @@ mod tests {
         handle.release().unwrap();
         assert_eq!(drive.open_sessions(), 0);
         assert!(handle.read_sectors(1, 1).is_ok());
+    }
+
+    #[test]
+    fn reads_cd_text_through_the_queue_opening_the_drive_if_needed() {
+        let drive = FakeDrive::with_disc(vec![]);
+        let handle = reader_for(&drive, QUICK_IDLE_CLOSE);
+        assert_eq!(drive.open_sessions(), 0);
+        assert_eq!(handle.read_cd_text().unwrap(), FakeDisc::cd_text());
+        assert_eq!(drive.open_sessions(), 1);
+        wait_until_closed(&drive);
+    }
+
+    #[test]
+    fn cd_text_for_a_swapped_disc_is_refused() {
+        let drive = FakeDrive::with_disc(vec![]);
+        let handle = reader_for(&drive, QUICK_IDLE_CLOSE);
+        drive.insert(FakeDisc::single_track_toc(), vec![]);
+        assert_eq!(handle.read_cd_text().err(), Some("the disc changed".to_string()));
+        drive.eject();
+        assert_eq!(handle.read_cd_text().err(), Some("no disc".to_string()));
     }
 
     #[test]

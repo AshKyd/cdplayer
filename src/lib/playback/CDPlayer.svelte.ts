@@ -4,6 +4,7 @@ import { cdTrackBaseUrl } from "$lib/disc/cdTrackUrl";
 import { DiscWatcher } from "$lib/disc/DiscWatcher.svelte";
 import { tocFingerprint } from "$lib/disc/tocFingerprint";
 import { SECTORS_PER_SECOND, type Toc, type Track } from "$lib/disc/types";
+import { readCdTextMetadata } from "$lib/metadata/cdText/readCdText";
 import { lookupDiscMetadata } from "$lib/metadata/musicBrainz";
 import { revokeCoverUrl, type DiscMetadata } from "$lib/metadata/types";
 import { settings } from "$lib/settings/settings.svelte";
@@ -35,7 +36,9 @@ interface Options {
   loadToc?: () => Promise<Toc>;
   /** Looks up a disc's track names and cover; defaults to MusicBrainz. Tests pass a fake. */
   loadMetadata?: (toc: Toc) => Promise<DiscMetadata>;
-  /** Whether to look discs up at all; defaults to the MusicBrainz setting. Tests pass a fake. */
+  /** Reads the disc's own CD-Text, `null` if it has none; the fallback when the lookup finds nothing. Tests pass a fake. */
+  loadCdText?: (toc: Toc) => Promise<DiscMetadata | null>;
+  /** Whether to look discs up online at all; defaults to the MusicBrainz setting. CD-Text is read either way. */
   isMetadataLookupEnabled?: () => boolean;
   /** Whether to play a disc as soon as it is ready; defaults to the autoplay setting. Tests pass a fake. */
   isAutoplayEnabled?: () => boolean;
@@ -56,6 +59,8 @@ interface Options {
   chunkTimeoutMs?: number;
   /** Longest the metadata lookup may take; past it the disc plays with "Track N" titles. */
   metadataTimeoutMs?: number;
+  /** Longest the CD-Text read may take. Below Rust's 45 s reader watchdog: a stuck drive shouldn't hold up the disc that long. */
+  cdTextTimeoutMs?: number;
 }
 
 /** Save the resume point at most this often while playing (and whenever the track changes). */
@@ -101,9 +106,12 @@ export class CDPlayer {
   status = $state<PlayerStatus>("noDisc");
   /** The tracks of the disc in the drive, in disc order. Empty with no disc. */
   tracks = $state<Track[]>([]);
-  /** What MusicBrainz knows about the disc, or `null` while looking, with no disc, or if it wasn't found. */
+  /**
+   * What MusicBrainz knows about the disc, or failing that its CD-Text (`releaseId` empty). `null` while looking,
+   * with no disc, or if neither had it.
+   */
   metadata = $state<DiscMetadata | null>(null);
-  /** Why the lookup found nothing (not on MusicBrainz, offline, ...). Empty otherwise. */
+  /** Why the lookup found nothing (not on MusicBrainz, offline, ...) when CD-Text had nothing either. Empty otherwise. */
   metadataError = $state("");
   trackNumber = $state<number | null>(null);
   /** Seconds into the current track. */
@@ -135,6 +143,8 @@ export class CDPlayer {
   #watcher: DiscWatcher;
   #fetchChunk: (url: string) => Promise<Response>;
   #loadMetadata: (toc: Toc) => Promise<DiscMetadata>;
+  #loadCdText: (toc: Toc) => Promise<DiscMetadata | null>;
+  #cdTextTimeoutMs: number;
   #isMetadataLookupEnabled: () => boolean;
   #isAutoplayEnabled: () => boolean;
   #baseUrl: string;
@@ -185,6 +195,7 @@ export class CDPlayer {
     baseUrl = cdTrackBaseUrl(),
     loadToc,
     loadMetadata = (toc) => lookupDiscMetadata(toc),
+    loadCdText = (toc) => readCdTextMetadata(toc),
     isMetadataLookupEnabled = () => settings.musicBrainzEnabled,
     isAutoplayEnabled = () => settings.autoplayEnabled,
     discCheckIntervalMs,
@@ -193,9 +204,12 @@ export class CDPlayer {
     resumeStore = localStorageResumeStore(),
     chunkTimeoutMs = 60_000,
     metadataTimeoutMs = 60_000,
+    cdTextTimeoutMs = 20_000,
   }: Options = {}) {
     this.#chunkTimeoutMs = chunkTimeoutMs;
     this.#metadataTimeoutMs = metadataTimeoutMs;
+    this.#cdTextTimeoutMs = cdTextTimeoutMs;
+    this.#loadCdText = loadCdText;
     this.#resumeStore = resumeStore;
     this.#handler = handler;
     this.#onBeforePlay = onBeforePlay;
@@ -501,18 +515,33 @@ export class CDPlayer {
   }
 
   /**
-   * Finds the disc's track names. Not finding them is not an error: the disc plays with "Track N".
-   * When the user has turned lookups off nothing is sent, and the disc is ready straight away without an error.
+   * Finds the disc's track names: MusicBrainz first, then the disc's own CD-Text (a burnt disc, or one MusicBrainz
+   * doesn't have). Not finding them is not an error: the disc plays with "Track N". When the user has turned
+   * lookups off nothing is sent, but CD-Text is still read, since that never leaves the machine.
    */
   async #lookUpMetadata(toc: Toc, token: number): Promise<void> {
-    if (!this.#isMetadataLookupEnabled()) {
-      this.#dispatch({ type: "metadataSettled" });
-      this.#resumeOrAutoplay();
+    const online = this.#isMetadataLookupEnabled() ? await this.#lookUpOnline(toc) : { metadata: null, error: "" };
+    // Only read CD-Text if this disc is still in and MusicBrainz didn't have it.
+    const cdText = online.metadata || token !== this.#discToken ? null : await this.#readCdText(toc);
+    const result = cdText ? { metadata: cdText, error: "" } : online;
+    if (token !== this.#discToken) {
+      // The disc changed while looking up, so nothing will ever show this cover.
+      revokeCoverUrl(result.metadata);
       return;
     }
-    // The disc can't be played until this settles, so it may not wait forever.
+
+    // The page doesn't show why names are missing, so the reason only goes to the debug log.
+    if (online.error) log.info(cdText ? "Using CD-Text for track names" : "No track names", { reason: online.error });
+    this.metadata = result.metadata;
+    this.metadataError = result.error;
+    this.#dispatch({ type: "metadataSettled" });
+    this.#resumeOrAutoplay();
+  }
+
+  /** The MusicBrainz lookup, or why it found nothing. The disc can't be played until this settles, so it may not wait forever. */
+  async #lookUpOnline(toc: Toc): Promise<{ metadata: DiscMetadata | null; error: string }> {
     const lookup = this.#loadMetadata(toc);
-    const result = await withTimeout(lookup, {
+    return withTimeout(lookup, {
       milliseconds: this.#metadataTimeoutMs,
       message: "the lookup took too long",
     }).then(
@@ -523,18 +552,17 @@ export class CDPlayer {
         return { metadata: null, error: reason instanceof Error ? reason.message : String(reason) };
       },
     );
-    if (token !== this.#discToken) {
-      // The disc changed while looking up, so nothing will ever show this cover.
-      revokeCoverUrl(result.metadata);
-      return;
-    }
+  }
 
-    // The page doesn't show why names are missing, so the reason only goes to the debug log.
-    if (result.error) log.info("No track names", { reason: result.error });
-    this.metadata = result.metadata;
-    this.metadataError = result.error;
-    this.#dispatch({ type: "metadataSettled" });
-    this.#resumeOrAutoplay();
+  /** The disc's CD-Text, or `null` if it has none, the read fails or it takes too long. */
+  #readCdText(toc: Toc): Promise<DiscMetadata | null> {
+    return withTimeout(this.#loadCdText(toc), {
+      milliseconds: this.#cdTextTimeoutMs,
+      message: "the CD-Text read took too long",
+    }).catch((reason: unknown) => {
+      log.info("No CD-Text", { reason: reason instanceof Error ? reason.message : String(reason) });
+      return null;
+    });
   }
 
   /** Plays the disc from the first track once it is ready (after the metadata lookup, so titles are in place). */

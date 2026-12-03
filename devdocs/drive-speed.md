@@ -8,7 +8,7 @@ Rust only talks to the drive. Which speed to ask for, and when, is decided in JS
 
 - `src-tauri/src/volumes/drive_speed/mod.rs`: `get_drive_speed()`, `set_drive_speed()`, `OpticalMedia`, `DriveSpeed`.
 - `src-tauri/src/volumes/drive_speed/macos.rs`: the IOKit speed ioctls.
-- `src-tauri/src/volumes/drive_speed/mmc.rs`: the MMC commands, shared by Linux and Windows, behind a `Scsi` trait.
+- `src-tauri/src/volumes/drive_speed/mmc.rs`: the MMC commands, shared by Linux and Windows, behind a `Scsi` trait. `Scsi`, `Transfer` and `open_scsi_drive` are also used by the CD-Text read ([cd-text.md](cd-text.md)).
 - `src-tauri/src/volumes/drive_speed/linux.rs`: `SG_IO` transport.
 - `src-tauri/src/volumes/drive_speed/windows.rs`: `IOCTL_SCSI_PASS_THROUGH_DIRECT` transport.
 - `src/lib/drive/driveSpeed.ts`: `OpticalMedia`, `DriveSpeed`, `ONE_X_KB_PER_SECOND`, `MAX_DRIVE_SPEED`, `tauriDriveSpeedCommands`.

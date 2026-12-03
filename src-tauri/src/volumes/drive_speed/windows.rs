@@ -26,7 +26,7 @@ struct PassThroughWithSense {
     sense: [u8; 32],
 }
 
-struct Drive(OwnedHandle);
+pub(crate) struct Drive(OwnedHandle);
 
 impl mmc::Scsi for Drive {
     fn execute(&self, cdb: &[u8], transfer: mmc::Transfer) -> std::io::Result<()> {
@@ -78,8 +78,8 @@ impl mmc::Scsi for Drive {
     }
 }
 
-/// Only `\\.\X:`, since the page passes the path.
-fn open_drive(device: &str) -> Result<Drive, String> {
+/// Only `\\.\X:`, since the page passes the path. Also used by `disc::cd_text`.
+pub(crate) fn open_drive(device: &str) -> Result<Drive, String> {
     let letter = device.strip_prefix(r"\\.\").and_then(|rest| rest.strip_suffix(':'));
     if !letter.is_some_and(|letter| letter.len() == 1 && letter.chars().all(|character| character.is_ascii_alphabetic())) {
         return Err(format!("not a drive: {device}"));
