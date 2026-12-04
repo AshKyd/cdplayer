@@ -90,9 +90,13 @@
   .tracks {
     height: 100%;
     min-height: 0;
-    /* The table is borderless and square, so this clips the header and rows to rounded corners. */
+    /*
+     * The table is borderless and square, so this clips the last rows to the panel's rounded bottom corners.
+     * The top stays square: the header is hidden and the panel's top padding keeps the first row clear of
+     * the rounded top, so rounding it here would only cut the corners off the first row's highlight.
+     */
     overflow: hidden;
-    border-radius: var(--akui-radius-m);
+    border-radius: 0 0 var(--akui-radius-m) var(--akui-radius-m);
   }
 
   .number-cell {
