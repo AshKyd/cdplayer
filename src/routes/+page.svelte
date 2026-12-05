@@ -16,7 +16,7 @@
   import { DiscEjector } from "$lib/drive/DiscEjector.svelte";
   import { canEject } from "$lib/drive/canEject";
   import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
-  import { notifications, updateNotifications } from "$lib/notifications/notifications.svelte";
+  import { notifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
   import { settings } from "$lib/settings/settings.svelte";
   import { isInside, normalisePath } from "$lib/volumes/paths";
@@ -26,7 +26,7 @@
   import { watchWindowFullscreen } from "$lib/window/watchWindowFullscreen";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { APP_VERSION } from "$lib/about/buildInfo";
-  import { notifyUpdateOnLaunch } from "$lib/updates/notifyUpdateOnLaunch";
+  import UpdateNotification from "$lib/components/UpdateNotification/UpdateNotification.svelte";
 
   /** One audio output (and one visualiser tap) shared by both players; whichever starts a run takes it over. */
   const handler = new WebAudioHandler({ fadeSeconds: () => 0.1 });
@@ -142,16 +142,6 @@
   onMount(() => {
     player.start();
     volumeLoader.start();
-
-    // Only the main window checks on launch; the settings window checks when About is opened.
-    void notifyUpdateOnLaunch({
-      enabled: settings.checkForUpdatesOnLaunch,
-      currentVersion: APP_VERSION,
-      dismissedVersion: settings.dismissedUpdateVersion,
-      rememberDismissedVersion: (version) => (settings.dismissedUpdateVersion = version),
-      notify: (notice) => updateNotifications.notify(notice),
-      openReleasePage: openUrl,
-    });
 
     // Fullscreen is entered and left through the OS (green button, Ctrl+Cmd+F, Spaces), so the window is the
     // source of truth and the page follows it.
@@ -270,11 +260,13 @@
   position="bottom-right"
   label="Notifications"
 />
-<NotificationArea
-  items={updateNotifications.items}
-  onDismiss={(id) => updateNotifications.dismiss(id)}
-  position="top-right"
-  label="Updates"
+<!-- Only the main window checks on launch; the settings window checks when About is opened. -->
+<UpdateNotification
+  enabled={settings.checkForUpdatesOnLaunch}
+  currentVersion={APP_VERSION}
+  dismissedVersion={settings.dismissedUpdateVersion}
+  rememberDismissedVersion={(version) => (settings.dismissedUpdateVersion = version)}
+  openReleasePage={openUrl}
 />
 
 <svelte:window onkeydown={(event) => visualiserOnly && event.key === "Escape" && leaveFullscreen()} />

@@ -9,7 +9,7 @@ interface Options {
   dismissedVersion: string;
   /** Saves a closed toast's version, e.g. into `settings.dismissedUpdateVersion`. */
   rememberDismissedVersion: (version: string) => void;
-  /** Shows the toast, e.g. `updateNotifications.notify`. */
+  /** Shows the toast, e.g. `UpdateNotification`'s own `Notifications.notify`. */
   notify: (notice: Notice) => void;
   /** Opens the release page in the system browser, e.g. the opener plugin's `openUrl`. */
   openReleasePage: (url: string) => void | Promise<void>;
@@ -25,7 +25,6 @@ interface UpdateNoticeOptions {
 /**
  * The "New version available" toast: one line, a "Download" button and the ×. The version number is left out
  * on purpose to keep it short; `latestVersion` is only used to remember the dismissal.
- * Shared by the launch check and the dev preview so they look the same.
  */
 export const updateNotice = ({ onDownload, onDismiss }: UpdateNoticeOptions): Notice => ({
   variant: "info",

@@ -67,8 +67,5 @@ export class Notifications {
   }
 }
 
-/** Problems, shown bottom right. */
+/** Problems, shown bottom right. The update toast has its own list inside `UpdateNotification`. */
 export const notifications = new Notifications();
-
-/** The "Update available" toast, shown top right, away from the problem toasts. */
-export const updateNotifications = new Notifications();
