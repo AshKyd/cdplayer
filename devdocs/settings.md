@@ -7,7 +7,8 @@ User settings, kept in a store that every window shares, saved to `localStorage`
 - `src/lib/settings/settings.svelte.ts`: `AppSettings` (the store), the `settings` singleton, `SettingsValues`, `DEFAULT_SETTINGS`.
 - `src/lib/settings/tauriSettingsSync.ts`: sends changes to other windows as Tauri events (`settings-changed`).
 - `src/lib/settings/openSettingsWindow.ts`: opens the settings window, or focuses it if open.
-- `src/routes/settings/+page.svelte`: the settings window, using akui `Settings`, `ControlGroup` and `ControlItemText`. The "General" section is here; the others are components.
+- `src/routes/settings/+page.svelte`: the settings window's route; renders `SettingsWindow`.
+- `src/lib/components/SettingsWindow/SettingsWindow.svelte`: the settings window's content, using akui `Settings`, `ControlGroup` and `ControlItemExpanded`. The "General" section is here; the others are components. Kept out of the route so Storybook can show it.
 - `src/lib/components/VisualiserSettings/VisualiserSettings.svelte`: the "Visualisations" section (`visualiserEnabled`, `visualiserId`).
 - `src/lib/components/LastFmSettings/LastFmSettings.svelte`: the "Last.fm" section ([last-fm.md](last-fm.md)).
 - `src/lib/components/AboutSettings/AboutSettings.svelte`: the "About" section ([about.md](about.md)).
