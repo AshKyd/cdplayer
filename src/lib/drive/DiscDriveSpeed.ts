@@ -7,6 +7,12 @@ import { tauriDriveSpeedCommands, type DriveSpeedCommands } from "./driveSpeed";
 
 const log = createLogger("drive-speed");
 
+/**
+ * Data rate the drive is slowed for when a disc is set, before any file's real rate is known: a little over CD
+ * audio, more than any MP3 needs. Matches `FilePlayer`'s fallback for a file of unknown length.
+ */
+const ASSUMED_FILE_BYTES_PER_SECOND = 200_000;
+
 interface Options {
   /** Talks to the drive. Defaults to the Tauri commands; tests pass a fake drive. */
   commands?: DriveSpeedCommands;
@@ -30,6 +36,12 @@ export class DiscDriveSpeed {
    * disc's playlist, so nothing more is sent to a drive that has nothing in it.
    */
   setDisc(volume: OpticalVolume | null): void {
+    // The page sets a disc when it is first seen and again when its files load: keep the controller (and the speed
+    // it found), since a new one would search the ladder again and re-spin the drive.
+    const mountPath = volume ? normalisePath(volume.mount_path) : null;
+    if (volume && this.#controller && mountPath === this.#mountPath) {
+      return log.debug("Disc for speed control already set", { device: volume.device, mountPath: volume.mount_path });
+    }
     log.debug("Disc for speed control", { device: volume?.device ?? null, mountPath: volume?.mount_path ?? null });
     this.#controller = volume
       ? new DriveSpeedController({
@@ -37,7 +49,10 @@ export class DiscDriveSpeed {
           commands: this.#commands,
         })
       : null;
-    this.#mountPath = volume ? normalisePath(volume.mount_path) : null;
+    this.#mountPath = mountPath;
+    // Slowed straight away, not when the first file opens: before that, the disc is listed and every file's tags
+    // are read off it, which took seconds at full speed. A file that needs more than this raises it when it opens.
+    void this.#controller?.readSteady({ bytesPerSecond: ASSUMED_FILE_BYTES_PER_SECOND });
   }
 
   /**

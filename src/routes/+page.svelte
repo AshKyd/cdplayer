@@ -71,9 +71,21 @@
   /** Plays data and MP3 CDs. An audio CD in the drive wins, and a disc of files never interrupts anything playing. */
   const volumeLoader = new VolumeFilesLoader({
     canLoad: () => player.status === "noDisc" && !player.readingDisc && !filePlayer.isActive,
+    // Slow the drive as soon as the disc is mounted, before its folders are listed and its tags read, and whether
+    // or not it plays yet. Not while another disc's files play: its drive keeps its own speed control.
+    onSeen: (volume) => {
+      if (!filePlayer.isActive) driveSpeed.setDisc(volume);
+    },
+    // Nothing to play on it (a data DVD, say): give the drive its full speed back for other apps.
+    onNoFiles: ({ mount_path }) => {
+      if (!driveSpeed.isOnDisc(mount_path)) return;
+      driveSpeed.restore();
+      driveSpeed.setDisc(null);
+    },
     // The same disc carries on where it was left, told apart by its name and the files on it.
     onFiles: (paths, volume) => {
       const { label, mount_path } = volume;
+      // Usually already set by `onSeen`; this keeps it if so.
       driveSpeed.setDisc(volume);
       mode = "files";
       filePlayer.loadDisc({

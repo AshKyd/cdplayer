@@ -27,7 +27,10 @@ Rust only talks to the drive. Which speed to ask for, and when, is decided in JS
 
 ## Behaviour
 
-- `FilePlayer` sends `onReadRate` (the file's path and bytes per second) each time it opens a file ([file-player.md](file-player.md)). `DiscDriveSpeed` passes it on only for files on the loaded disc, so dropped files can't change the drive's speed.
+- The page calls `setDisc(volume)` as soon as `VolumeFilesLoader` sees the disc mounted (`onSeen`), before its folders are listed or anything plays, and again when its files load. Setting the same disc again keeps its controller and the speed it found.
+- `setDisc(volume)` slows the drive straight away, for 200 KB/s (`ASSUMED_FILE_BYTES_PER_SECOND`, more than any MP3 needs). Waiting for the first file left the drive at full speed for seconds while every file's tags were read.
+- A disc with nothing to play (`onNoFiles`) gets its full speed back (`restore()`) and is dropped from speed control.
+- `FilePlayer` sends `onReadRate` (the file's path and bytes per second) each time it opens a file ([file-player.md](file-player.md)). `DiscDriveSpeed` passes it on only for files on the loaded disc, so dropped files can't change the drive's speed. It only changes the speed for a file that needs more than the speed already set.
 - Starting, seeking, an underrun and stopping don't change the speed.
 - The speed needed is the file's data rate × 3 (`STEADY_HEADROOM`). The controller tries 1x, 2x, 4x, 8x and 16x of the media's 1x (`STEADY_LADDER`), from the lowest that is at least that speed. It doesn't set full speed first.
 - How a change is checked: after each set, the speed is read back. It took if it is at least what the file needs and no more than twice what was asked (`IGNORED_ABOVE_ASKED`). Higher means the drive ignored it (it reports its full speed, or the speed an earlier run left). Lower means the drive rounded down too far. Either way the next rung is tried.
@@ -54,4 +57,6 @@ Every step goes to the debug log ([debug-log.md](debug-log.md)) under `[drive-sp
 - Linux and Windows have not been run on a drive. Linux needs read-write access to `/dev/srN` (the `cdrom` group) for the speed commands.
 - A DVD's slowest speed is still far faster than an MP3 needs, so the drive still idles between reads, only at a lower speed.
 - A seek after the first file needs no speed change, so it is as quiet as steady play. The first search for a disc's speed still re-spins the drive once per rung.
+- macOS reads the disc to mount it before the app can see it, and the app only checks for discs every few seconds (`VolumeWatcher`), so the drive still runs at full speed briefly when a disc goes in.
+- A disc that appears while another disc's files are playing isn't slowed until its own files load.
 - If the app is killed while the drive is slowed, it stays slowed until the next disc or another app sets it.

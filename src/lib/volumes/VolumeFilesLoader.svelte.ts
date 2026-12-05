@@ -17,6 +17,13 @@ interface Options {
   onFiles: (paths: string[], volume: OpticalVolume) => void;
   /** Called when the disc whose files were loaded is ejected. */
   onRemoved: (volume: OpticalVolume) => void;
+  /**
+   * Called once per insertion when a disc is first seen mounted, before its files are listed and whether or not
+   * it may load yet, so the page can slow its drive down straight away.
+   */
+  onSeen?: (volume: OpticalVolume) => void;
+  /** Called when a disc was listed and has no files to play, so the page can give its drive back. */
+  onNoFiles?: (volume: OpticalVolume) => void;
   /** Longest finding a disc's files may take. */
   listFilesTimeoutMs?: number;
 }
@@ -37,8 +44,12 @@ export class VolumeFilesLoader {
   #canLoad: () => boolean;
   #onFiles: (paths: string[], volume: OpticalVolume) => void;
   #onRemoved: (volume: OpticalVolume) => void;
+  #onSeen: (volume: OpticalVolume) => void;
+  #onNoFiles: (volume: OpticalVolume) => void;
   /** Discs already tried, so each is loaded once per insertion, however many checks see it. */
   #handledMountPaths = new Set<string>();
+  /** Discs already passed to `onSeen`. Separate from the handled ones: a disc is seen before it may load. */
+  #seenMountPaths = new Set<string>();
 
   #listFilesTimeoutMs: number;
 
@@ -49,8 +60,12 @@ export class VolumeFilesLoader {
     canLoad = () => true,
     onFiles,
     onRemoved,
+    onSeen = () => {},
+    onNoFiles = () => {},
     listFilesTimeoutMs = 20_000,
   }: Options) {
+    this.#onSeen = onSeen;
+    this.#onNoFiles = onNoFiles;
     this.#listFilesTimeoutMs = listFilesTimeoutMs;
     this.#listFiles = listFiles;
     this.#canLoad = canLoad;
@@ -74,6 +89,16 @@ export class VolumeFilesLoader {
   async #handleChange(volumes: OpticalVolume[]): Promise<void> {
     const mountPaths = new Set(volumes.map(({ mount_path }) => mount_path));
     this.#handledMountPaths = new Set([...this.#handledMountPaths].filter((path) => mountPaths.has(path)));
+    this.#seenMountPaths = new Set([...this.#seenMountPaths].filter((path) => mountPaths.has(path)));
+
+    // ---- Newly mounted discs ----
+    volumes
+      .filter(({ mount_path }) => !this.#seenMountPaths.has(mount_path))
+      .forEach((volume) => {
+        this.#seenMountPaths.add(volume.mount_path);
+        log.debug("Disc seen", { mountPath: volume.mount_path, device: volume.device });
+        this.#onSeen(volume);
+      });
 
     if (this.loaded && !mountPaths.has(this.loaded.mount_path)) {
       const removed = this.loaded;
@@ -93,7 +118,10 @@ export class VolumeFilesLoader {
       log.warn("Disc files not listed", { mountPath: fresh.mount_path, error: String(reason) });
       return [];
     });
-    if (paths.length === 0) return;
+    if (paths.length === 0) {
+      log.debug("Disc has no files to play", { mountPath: fresh.mount_path });
+      return this.#onNoFiles(fresh);
+    }
     this.loaded = fresh;
     this.#onFiles(paths, fresh);
   }

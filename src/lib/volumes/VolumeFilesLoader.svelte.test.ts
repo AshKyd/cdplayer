@@ -9,14 +9,18 @@ const setup = ({ canLoad = (): boolean => true, files = ["/Volumes/MP3/a.mp3"] }
   const state = { mounted: [] as OpticalVolume[] };
   const onFiles = vi.fn();
   const onRemoved = vi.fn();
+  const onSeen = vi.fn();
+  const onNoFiles = vi.fn();
   const loader = new VolumeFilesLoader({
     loadVolumes: async () => state.mounted,
     listFiles: async () => files,
     canLoad,
     onFiles,
     onRemoved,
+    onSeen,
+    onNoFiles,
   });
-  return { state, loader, onFiles, onRemoved };
+  return { state, loader, onFiles, onRemoved, onSeen, onNoFiles };
 };
 
 describe("VolumeFilesLoader", () => {
@@ -62,6 +66,35 @@ describe("VolumeFilesLoader", () => {
     await loader.checkNow();
 
     expect(onRemoved).not.toHaveBeenCalled();
+  });
+
+  it("says a disc is seen once per insertion, even while it may not load", async () => {
+    const { state, loader, onSeen, onFiles } = setup({ canLoad: () => false });
+    state.mounted = [mp3Disc];
+    await loader.checkNow();
+    expect(onSeen).toHaveBeenCalledExactlyOnceWith(mp3Disc);
+    expect(onFiles).not.toHaveBeenCalled();
+
+    // Another disc appearing doesn't announce the first again.
+    state.mounted = [mp3Disc, otherDisc];
+    await loader.checkNow();
+    expect(onSeen).toHaveBeenCalledTimes(2);
+    expect(onSeen.mock.calls[1][0]).toEqual(otherDisc);
+
+    state.mounted = [];
+    await loader.checkNow();
+    state.mounted = [mp3Disc];
+    await loader.checkNow();
+    expect(onSeen).toHaveBeenCalledTimes(3);
+  });
+
+  it("says when a disc has no files to play", async () => {
+    const { state, loader, onNoFiles, onFiles } = setup({ files: [] });
+    state.mounted = [otherDisc];
+    await loader.checkNow();
+
+    expect(onNoFiles).toHaveBeenCalledExactlyOnceWith(otherDisc);
+    expect(onFiles).not.toHaveBeenCalled();
   });
 
   it("loads each disc once per insertion", async () => {
