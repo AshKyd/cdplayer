@@ -6,6 +6,7 @@ import { applyTags, createFileTrack, type FileTrack } from "$lib/files/fileTrack
 import type { FileDecoder } from "$lib/files/FileDecoder";
 import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
 import type { Problem } from "$lib/notifications/notifications.svelte";
+import { LEAD_CHECK_INTERVAL_MS, PREBUFFER_SECONDS, TARGET_LEAD_SECONDS } from "./buffering";
 import { currentSpanIndex, type TrackSpan } from "./chunks";
 import { RESTART_THRESHOLD_SECONDS } from "./navigation";
 import { localStorageResumeStore, resumeFileFor, type ResumeStore } from "./resumePoint";
@@ -20,13 +21,11 @@ import { SAMPLE_RATE, WebAudioHandler } from "./WebAudioHandler";
  */
 export type FilePlayerStatus = "idle" | "loading" | "playing" | "buffering" | "paused";
 
-/**
- * How fast the files' disc should be read, for `DriveSpeedController`.
- * - `fast`: a run started, a seek or an underrun; the prebuffer needs filling quickly.
- * - `steady`: the lead is full; read only as fast as a file at `bytesPerSecond` needs.
- * - `idle`: nothing playing; the drive can have its own speed back.
- */
-export type ReadPace = { pace: "fast" } | { pace: "steady"; bytesPerSecond: number } | { pace: "idle" };
+/** A file the player opened and how fast its data is read, so the drive it is on can be slowed to suit it. */
+export interface FileReadRate {
+  path: string;
+  bytesPerSecond: number;
+}
 
 interface Options {
   /** Does the audio scheduling. Shared with the CD player in the app; tests pass one built on a fake `AudioContext`. */
@@ -43,8 +42,8 @@ interface Options {
   onBeforePlay?: () => void;
   /** Called with a file that couldn't be played, or a warning about one. The page shows it as a toast. */
   onProblem?: (problem: Problem) => void;
-  /** Called when the read pace changes, so the page can speed the drive up or slow it down. */
-  onReadPace?: (pace: ReadPace) => void;
+  /** Called each time a file is opened with its data rate, so the page can slow the drive it is on down to suit. */
+  onReadRate?: (rate: FileReadRate) => void;
   /** Keeps an MP3 disc's place between runs; defaults to `localStorage`, shared with `CDPlayer`. Tests pass `memoryResumeStore()`. */
   resumeStore?: ResumeStore;
   /** Keeps the last MP3 disc's tags and lengths between runs; defaults to IndexedDB. Tests pass `memoryDiscMetadataStore()`. */
@@ -64,22 +63,11 @@ const RESUME_SAVE_INTERVAL_SECONDS = 1;
 /** Fade length for play and pause, which avoids clicks. */
 const FADE_SECONDS = 0.1;
 
-/** A run doesn't make a sound until this much audio is decoded, so a slow first read can't cause a stutter. */
-const PREBUFFER_SECONDS = 5;
-
-/**
- * Keep this much audio scheduled ahead, so a slow decode (or an optical drive) doesn't cause a dropout.
- * It is topped up one chunk at a time as the lead shrinks, so a disc gets a steady trickle of reads
- * rather than a burst and a long idle, and its drive doesn't spin down and up again.
- */
-const TARGET_LEAD_SECONDS = 15;
-
-const LEAD_CHECK_INTERVAL_MS = 250;
 
 /** Data rate assumed for a file that doesn't say how long it is: a little over CD audio, the most a disc file needs. */
 const FALLBACK_BYTES_PER_SECOND = 200_000;
 
-/** A file's data rate from its size and length, for `ReadPace`. */
+/** A file's data rate from its size and length, for `FileReadRate`. */
 const bytesPerSecondOf = ({ sizeBytes = 0, durationSeconds }: FileDecoder): number =>
   sizeBytes > 0 && durationSeconds > 0 ? sizeBytes / durationSeconds : FALLBACK_BYTES_PER_SECOND;
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -125,9 +113,7 @@ export class FilePlayer {
   #tagsTimeoutMs: number;
   #onBeforePlay: () => void;
   #onProblem: (problem: Problem) => void;
-  #onReadPace: (pace: ReadPace) => void;
-  /** The last pace sent, so each change is sent once. */
-  #readPaceKey = JSON.stringify({ pace: "idle" });
+  #onReadRate: (rate: FileReadRate) => void;
   #prebufferSeconds: number;
   #leadSeconds: number;
   /** Bumped by every `#start()` and stop; an older run sees the change and abandons its work. */
@@ -169,7 +155,7 @@ export class FilePlayer {
     leadSeconds = TARGET_LEAD_SECONDS,
     onBeforePlay = () => {},
     onProblem = () => {},
-    onReadPace = () => {},
+    onReadRate = () => {},
     resumeStore = localStorageResumeStore(),
     metadataStore = keyValueDiscMetadataStore(),
     tagsTimeoutMs = 10_000,
@@ -179,7 +165,7 @@ export class FilePlayer {
     this.#metadataStore = metadataStore;
     this.#handler = handler;
     this.#onProblem = onProblem;
-    this.#onReadPace = onReadPace;
+    this.#onReadRate = onReadRate;
     this.#openDecoder = openDecoder;
     this.#readTags = readTags;
     this.#prebufferSeconds = prebufferSeconds;
@@ -191,7 +177,6 @@ export class FilePlayer {
   destroy(): void {
     this.#teardownPlayback();
     this.status = "idle";
-    this.#setReadPace({ pace: "idle" });
   }
 
   /** The file's title tag, or its name without the extension when it has none. */
@@ -374,7 +359,6 @@ export class FilePlayer {
     this.#startedPlaying = false;
     this.#prebuffering = true;
     this.#pendingSeekSeconds = seconds;
-    this.#setReadPace({ pace: "fast" });
     this.positionSeconds = seconds;
     this.#saveResumePoint();
     // A pause is kept; otherwise it is loading again until the prebuffer is full.
@@ -393,7 +377,6 @@ export class FilePlayer {
     if (!this.isActive) return false;
     this.#teardownPlayback();
     this.status = "idle";
-    this.#setReadPace({ pace: "idle" });
     return true;
   }
 
@@ -405,7 +388,6 @@ export class FilePlayer {
     if (!this.isActive) return;
     this.#teardownPlayback({ stopHandler: false });
     this.status = "idle";
-    this.#setReadPace({ pace: "idle" });
     this.#forgetResumePoint();
   }
 
@@ -529,8 +511,6 @@ export class FilePlayer {
       }
       if (this.status !== "playing") return;
       this.status = "buffering";
-      // Ran dry: read fast until the lead is back.
-      this.#setReadPace({ pace: "fast" });
     };
     this.#handler.onInterruption = (interrupted) => this.#handleInterruption(interrupted);
   }
@@ -593,14 +573,6 @@ export class FilePlayer {
     this.#pausedByInterruption = false;
   }
 
-  /** Sends `pace` to `onReadPace` if it differs from the last one sent. */
-  #setReadPace(pace: ReadPace): void {
-    const key = JSON.stringify(pace);
-    if (key === this.#readPaceKey) return;
-    this.#readPaceKey = key;
-    this.#onReadPace(pace);
-  }
-
   /** Plays the playlist from file `index`, starting it `timeSeconds` in. */
   #start(index: number, timeSeconds: number): Promise<void> {
     if (!this.tracks[index]) return Promise.resolve();
@@ -608,7 +580,6 @@ export class FilePlayer {
     this.#onBeforePlay();
     this.#claimHandler();
     this.#teardownPlayback();
-    this.#setReadPace({ pace: "fast" });
     const runId = this.#runId;
     this.currentIndex = index;
     this.#fetchIndex = index;
@@ -664,7 +635,6 @@ export class FilePlayer {
     let decodedSeconds = offsetSeconds;
     let isFirstBuffer = true;
     let decoder: FileDecoder | null = null;
-    let bytesPerSecond = FALLBACK_BYTES_PER_SECOND;
 
     /** Opens the file at `decodedSeconds`; `null` if the run was cancelled meanwhile. */
     const openDecoder = async (): Promise<FileDecoder | null> => {
@@ -676,7 +646,8 @@ export class FilePlayer {
       // A length learned for the first time is cached, so the track list shows it next time too.
       const isNewLength = track.durationSeconds !== opened.durationSeconds;
       track.durationSeconds = opened.durationSeconds;
-      bytesPerSecond = bytesPerSecondOf(opened);
+      // Sent on every open (a new file, or a reopen after a pause); the drive controller ignores rates it already covers.
+      this.#onReadRate({ path: track.path, bytesPerSecond: bytesPerSecondOf(opened) });
       if (isNewLength) this.#saveDiscMetadata();
       opened.onDamagedAudio = (damagedPackets) => {
         if (hasWarnedOfDamage) return;
@@ -700,8 +671,6 @@ export class FilePlayer {
       while (!isCancelled()) {
         // Wait while the lead is full, or paused (the lead isn't shrinking then).
         while (this.status === "paused" || this.#handler.leadSeconds >= this.#leadSeconds) {
-          // A full lead (not a pause) is when the drive can slow down.
-          if (this.status !== "paused") this.#setReadPace({ pace: "steady", bytesPerSecond });
           // Pausing lets go of the file, so the disc it is on can be ejected.
           if (this.status === "paused" && decoder) {
             decoder.close();

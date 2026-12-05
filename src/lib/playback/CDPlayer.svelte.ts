@@ -16,6 +16,7 @@ import {
   trackSectorCount,
   type TrackSpan,
 } from "./chunks";
+import { LEAD_CHECK_INTERVAL_MS, PREBUFFER_SECONDS, TARGET_LEAD_SECONDS } from "./buffering";
 import { previousStep, tracksFrom } from "./navigation";
 import { isPlaybackActive, transition, type PlayerEvent, type PlayerStatus } from "./playerMachine";
 import { localStorageResumeStore, resumeQueueFor, type ResumeStore } from "./resumePoint";
@@ -69,19 +70,8 @@ const RESUME_SAVE_INTERVAL_SECONDS = 1;
 /** Fade length for play and pause, which avoids clicks. */
 const FADE_SECONDS = 0.1;
 
-/**
- * A run doesn't make a sound until this much audio is buffered, so a slow drive read right after the
- * start can't cause a stutter.
- */
-const PREBUFFER_SECONDS = 5;
-
 /** Bytes per CD sector of raw PCM. */
 const SECTOR_BYTES = 2352;
-
-/** Keep this much audio scheduled ahead, so a slow drive read doesn't cause a dropout. */
-const TARGET_LEAD_SECONDS = 30;
-
-const LEAD_CHECK_INTERVAL_MS = 250;
 
 /** Response header from the `cd-track` protocol: sectors in the chunk that were unreadable. */
 const UNREADABLE_SECTORS_HEADER = "X-Unreadable-Sectors";

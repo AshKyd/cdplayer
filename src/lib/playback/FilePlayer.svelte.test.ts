@@ -3,7 +3,7 @@ import type { FileDecoder } from "$lib/files/FileDecoder";
 import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
-import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer, type ReadPace } from "./FilePlayer.svelte";
+import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer, type FileReadRate } from "./FilePlayer.svelte";
 import { memoryDiscMetadataStore } from "$lib/files/discMetadataCache";
 import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
@@ -47,7 +47,7 @@ const setup = ({
   stuckTagNames = [] as string[],
 } = {}) => {
   const problems: Problem[] = [];
-  const paces: ReadPace[] = [];
+  const readRates: FileReadRate[] = [];
   /** File names whose tags were read off the "disc". */
   const tagsRead: string[] = [];
   const context = new FakeAudioContext();
@@ -57,9 +57,11 @@ const setup = ({
   const player = new FilePlayer({
     handler,
     prebufferSeconds: 0,
+    // Shorter than the real lead, so the lead tests need fewer fake pieces.
+    leadSeconds: 15,
     onBeforePlay,
     onProblem: (problem) => problems.push(problem),
-    onReadPace: (pace) => paces.push(pace),
+    onReadRate: (rate) => readRates.push(rate),
     resumeStore,
     metadataStore,
     readTags: async (path) => {
@@ -81,7 +83,7 @@ const setup = ({
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { context, handler, player, decoders, opened, problems, paces, flush, resumeStore, metadataStore, tagsRead };
+  return { context, handler, player, decoders, opened, problems, readRates, flush, resumeStore, metadataStore, tagsRead };
 };
 
 describe("FilePlayer", () => {
@@ -659,30 +661,20 @@ describe("FilePlayer", () => {
       player.destroy();
     });
 
-    it("reads fast to start, steady once the lead is full, and lets the drive go when stopped", async () => {
-      const { player, paces, flush } = setup({ piecesPerFile: 100 });
+    it("sends each file's read rate when it is opened, and nothing more on a seek or stop", async () => {
+      const { player, readRates, flush } = setup({ piecesPerFile: 100 });
       player.enqueue([file("long.flac")]);
       await flush();
 
-      expect(paces).toEqual([{ pace: "fast" }, { pace: "steady", bytesPerSecond: FILE_BYTES_PER_SECOND }]);
+      expect(readRates).toEqual([{ path: file("long.flac"), bytesPerSecond: FILE_BYTES_PER_SECOND }]);
 
-      player.stop();
-      expect(paces.at(-1)).toEqual({ pace: "idle" });
-    });
-
-    it("reads fast again after a seek outside what is buffered, then steady", async () => {
-      const { player, paces, flush } = setup({ piecesPerFile: 100 });
-      player.enqueue([file("long.flac")]);
-      await flush();
-      paces.length = 0;
-
+      // A seek inside the open file moves its decoder, so the drive isn't asked to change speed.
       void player.seek(120);
-      expect(paces).toEqual([{ pace: "fast" }]);
       await vi.advanceTimersByTimeAsync(300);
       await flush();
+      player.stop();
 
-      expect(paces).toEqual([{ pace: "fast" }, { pace: "steady", bytesPerSecond: FILE_BYTES_PER_SECOND }]);
-      player.destroy();
+      expect(readRates).toHaveLength(1);
     });
 
     it("moves a reopened file to a seek made while paused", async () => {

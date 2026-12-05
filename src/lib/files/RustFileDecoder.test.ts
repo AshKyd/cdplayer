@@ -23,7 +23,7 @@ class FakeAudioBuffer {
   }
 }
 
-const setup = (chunks: ArrayBuffer[]) => {
+const setup = (chunks: ArrayBuffer[], { chunkSeconds }: { chunkSeconds?: number } = {}) => {
   const requestedUrls: string[] = [];
   const commands: Array<{ command: string; args: Record<string, unknown> }> = [];
   const remaining = [...chunks];
@@ -36,7 +36,7 @@ const setup = (chunks: ArrayBuffer[]) => {
     const body = remaining.shift() ?? new ArrayBuffer(0);
     return new Response(body, { status: 200 });
   };
-  return { requestedUrls, commands, open: () => openRustFileDecoder("/Music/a.flac", { invokeCommand, fetchChunk, baseUrl: "file-track://localhost/" }) };
+  return { requestedUrls, commands, open: () => openRustFileDecoder("/Music/a.flac", { invokeCommand, fetchChunk, baseUrl: "file-track://localhost/", chunkSeconds }) };
 };
 
 describe("splitStereoChunk", () => {
@@ -85,6 +85,16 @@ describe("openRustFileDecoder", () => {
     expect(first.length).toBe(100);
     expect([...first.channels[0].slice(0, 2)]).toEqual([1, 2]);
     expect([...first.channels[1].slice(0, 2)]).toEqual([-1, -2]);
+  });
+
+  it("asks for longer chunks when told to, up to the protocol's 10 s", async () => {
+    const tenSeconds = setup([stereoBytes(0, 10)], { chunkSeconds: 10 });
+    await (await tenSeconds.open()).read();
+    const tooLong = setup([stereoBytes(0, 10)], { chunkSeconds: 60 });
+    await (await tooLong.open()).read();
+
+    expect(tenSeconds.requestedUrls).toEqual(["file-track://localhost/7?start=0&count=441000"]);
+    expect(tooLong.requestedUrls).toEqual(["file-track://localhost/7?start=0&count=441000"]);
   });
 
   it("returns null at the end of the file", async () => {

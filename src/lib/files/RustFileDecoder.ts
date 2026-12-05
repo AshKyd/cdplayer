@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
 import { customProtocolBaseUrl } from "$lib/disc/cdTrackUrl";
+import { LOCAL_FILE_CHUNK_SECONDS } from "$lib/playback/buffering";
 import type { FileDecoder } from "./FileDecoder";
 
 /** What Rust decodes to, whatever the file: stereo `f32` at this rate (the Web Audio context's rate). */
@@ -11,8 +12,8 @@ const BYTES_PER_FRAME = 2 * Float32Array.BYTES_PER_ELEMENT;
 /** Response header from the `file-track` protocol: damaged packets Rust skipped in the chunk. */
 const DECODE_ERRORS_HEADER = "X-Decode-Errors";
 
-/** Frames asked for in each read: 2 s, so a read is quick but there are few round trips. */
-const CHUNK_FRAMES = 2 * SAMPLE_RATE;
+/** Longest chunk the `file-track` protocol serves. Mirrors the cap in `files/protocol.rs`. */
+export const MAX_CHUNK_SECONDS = 10;
 
 interface Options {
   /** Calls a Tauri command. Tests pass a fake. */
@@ -21,8 +22,10 @@ interface Options {
   fetchChunk?: (url: string) => Promise<Response>;
   /** Root of the `file-track` protocol, which differs by platform. Defaults to what Tauri reports. */
   baseUrl?: string;
-  /** False for files on a disc: Rust turns off the OS's read-ahead, so the drive gets steady small reads. */
+  /** False for files on a disc: Rust turns off the OS's read-ahead, so each read reaches the drive as asked. */
   readAhead?: boolean;
+  /** Seconds of audio per read, capped at `MAX_CHUNK_SECONDS`. Larger means fewer, longer drive reads. */
+  chunkSeconds?: number;
   /** Longest opening the file may take. A stuck disc otherwise leaves the player loading for good. */
   openTimeoutMs?: number;
   /** Longest one chunk read may take. Past it the read fails and the player skips the file. */
@@ -55,6 +58,7 @@ export const openRustFileDecoder = async (
     fetchChunk = (url) => fetch(url),
     baseUrl = customProtocolBaseUrl("file-track"),
     readAhead = true,
+    chunkSeconds = LOCAL_FILE_CHUNK_SECONDS,
     openTimeoutMs = 20_000,
     chunkTimeoutMs = 30_000,
   }: Options = {},
@@ -79,6 +83,7 @@ export const openRustFileDecoder = async (
       throw reason;
     },
   );
+  const chunkFrames = Math.round(Math.min(chunkSeconds, MAX_CHUNK_SECONDS) * SAMPLE_RATE);
   /** The output frame the next read starts at. Rust carries on cheaply when it is where the last read ended. */
   let nextFrame = 0;
 
@@ -87,7 +92,7 @@ export const openRustFileDecoder = async (
     sizeBytes: size_bytes,
     read: async () => {
       const { response, body } = await inTime(
-        fetchChunk(`${baseUrl}${id}?start=${nextFrame}&count=${CHUNK_FRAMES}`).then(async (response) => ({
+        fetchChunk(`${baseUrl}${id}?start=${nextFrame}&count=${chunkFrames}`).then(async (response) => ({
           response,
           body: await response.arrayBuffer(),
         })),

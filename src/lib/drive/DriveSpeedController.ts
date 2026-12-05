@@ -19,19 +19,25 @@ interface Options {
 
 /**
  * How much faster than the file's data rate the drive must read when slowed down. Room for seeking to the next
- * file, retries around a scratch, and refilling the lead.
+ * file, retries around a scratch, and refilling the lead after a seek.
  */
 const STEADY_HEADROOM = 3;
 
-/** Speeds tried for steady reading, as multiples of the media's 1x. A drive ignores speeds below its slowest. */
+/** Speeds tried, as multiples of the media's 1x. A drive ignores speeds below its slowest. */
 const STEADY_LADDER = [1, 2, 4, 8, 16];
 
-type Mode = "fast" | "steady" | "default";
+/**
+ * A read-back speed more than this many times the speed asked for means the drive ignored the request (it reports
+ * its full speed, or whatever it was set to before). A little over 1 allows a drive that rounds up to its next speed.
+ */
+const IGNORED_ABOVE_ASKED = 2;
+
+type Mode = "steady" | "default";
 
 /** Why a rung was kept or passed over, for the log. */
-const rungResult = ({ isAccepted, tookKb, fastKb }: { isAccepted: boolean; tookKb: number; fastKb: number }) => {
+const rungResult = ({ isAccepted, tookKb, neededKb }: { isAccepted: boolean; tookKb: number; neededKb: number }) => {
   if (isAccepted) return "accepted";
-  return tookKb >= fastKb ? "ignored" : "rounded too low";
+  return tookKb < neededKb ? "rounded too low" : "ignored";
 };
 
 /**
@@ -41,17 +47,18 @@ const rungResult = ({ isAccepted, tookKb, fastKb }: { isAccepted: boolean; tookK
 const log = createLogger("drive-speed");
 
 /**
- * Slows an optical drive down while a disc's files play, so it turns slowly and steadily instead of reading in
- * bursts at full speed and spinning down in between. It goes back to full speed for the first read after a start,
- * a seek or an underrun, and when playing stops. One controller per disc in the drive.
+ * Slows an optical drive down while a disc's files play, so it turns slowly and quietly instead of reading in
+ * bursts at full speed. It never asks for full speed while playing: an MP3 needs a tiny fraction of even 1x, so a
+ * seek or a new run fills its prebuffer quickly at the slow speed too, and every speed change makes the drive
+ * re-spin, which is the noise this avoids. Full speed only comes back with `restore()`, when the app closes.
+ * One controller per disc in the drive.
  *
  * Drives don't all take every speed: one may round a request down to a speed it supports, or ignore a request
  * below its slowest. So every change is checked by reading the speed back. The slowest accepted speed is found
  * once per disc by trying `STEADY_LADDER` from the bottom, and reused after that.
  *
- * Calls run one at a time, in order. A request for the mode it is already in does nothing, because each speed
- * change makes the drive re-spin, which is the noise this avoids. If the drive can't be asked at all (another
- * platform, or the disc has gone), the controller turns itself off.
+ * Calls run one at a time, in order. A request the current speed already covers does nothing. If the drive can't
+ * be asked at all (another platform, or the disc has gone), the controller turns itself off.
  */
 export class DriveSpeedController {
   #device: string;
@@ -64,8 +71,6 @@ export class DriveSpeedController {
   #wantedMode: Mode = "default";
   /** KB/s needed by the last steady request, so a faster file can redo the search. */
   #wantedSteadyKb = 0;
-  /** What the drive reports at full speed, to tell an ignored request from an accepted one. */
-  #fastKb: number | null = null;
   /** The slowest speed this disc's drive took, with the need it was found for. `null` until found. */
   #steady: { kbPerSecond: number; forNeededKb: number } | null = null;
   /** True when no rung of the ladder was accepted, so the search isn't repeated for every file. */
@@ -77,14 +82,6 @@ export class DriveSpeedController {
     this.#commandTimeoutMs = commandTimeoutMs;
     this.#device = device;
     this.#commands = commands;
-  }
-
-  /** Full speed, for the first read after a start, seek or underrun. */
-  readFast(): Promise<void> {
-    if (this.#wantedMode === "fast") return this.#skip("fast");
-    log.debug("Fast speed requested", { device: this.#device, from: this.#wantedMode });
-    this.#wantedMode = "fast";
-    return this.#enqueue(() => this.#setFast());
   }
 
   /** As slow as the drive allows for a file read at `bytesPerSecond`, with headroom. */
@@ -102,15 +99,15 @@ export class DriveSpeedController {
     return this.#enqueue(() => this.#setSteady(neededKb));
   }
 
-  /** Back to the drive's own (fastest) speed, for when playing stops or the app closes. */
+  /** Back to the drive's own (fastest) speed, for when the app closes, so other apps get the drive as it was. */
   restore(): Promise<void> {
     if (this.#wantedMode === "default") return this.#skip("default");
     log.debug("Default speed requested", { device: this.#device, from: this.#wantedMode });
     this.#wantedMode = "default";
-    return this.#enqueue(() => this.#setFast());
+    return this.#enqueue(async () => void (await this.#set(MAX_DRIVE_SPEED)));
   }
 
-  /** A request for the mode already set: nothing to send, since each change makes the drive re-spin. */
+  /** A request the current speed already covers: nothing to send, since each change makes the drive re-spin. */
   #skip(mode: Mode, details: Record<string, unknown> = {}): Promise<void> {
     log.debug("Speed request skipped, already set", { device: this.#device, mode, ...details });
     return this.#queue;
@@ -163,10 +160,6 @@ export class DriveSpeedController {
     return speed;
   }
 
-  async #setFast(): Promise<void> {
-    this.#fastKb = (await this.#set(MAX_DRIVE_SPEED)).kbPerSecond;
-  }
-
   async #setSteady(neededKb: number): Promise<void> {
     // A speed already found for at least this need is reused as is.
     if (this.#steady && neededKb <= this.#steady.forNeededKb) {
@@ -174,29 +167,24 @@ export class DriveSpeedController {
       return void (await this.#set(this.#steady.kbPerSecond));
     }
     if (this.#hasNoSteadySpeed) {
-      return log.debug("No steady speed for this disc, staying fast", { device: this.#device, neededKb });
+      return log.debug("No steady speed for this disc, leaving the drive as it is", { device: this.#device, neededKb });
     }
 
-    // Full speed first if it hasn't been seen yet (the drive may still be slowed from an earlier run).
-    if (this.#fastKb === null) await this.#setFast();
-    const fastKb = this.#fastKb ?? MAX_DRIVE_SPEED;
     const oneX = ONE_X_KB_PER_SECOND[await this.#mediaInDrive()];
-    const rungs = STEADY_LADDER.map((multiple) => Math.round(multiple * oneX)).filter(
-      (kbPerSecond) => kbPerSecond >= neededKb && kbPerSecond < fastKb,
-    );
+    const rungs = STEADY_LADDER.map((multiple) => Math.round(multiple * oneX)).filter((kbPerSecond) => kbPerSecond >= neededKb);
 
-    log.debug("Searching for a steady speed", { device: this.#device, neededKb, fastKb, oneXKb: oneX, rungs });
+    log.debug("Searching for a steady speed", { device: this.#device, neededKb, oneXKb: oneX, rungs });
 
     for (const kbPerSecond of rungs) {
       const { kbPerSecond: tookKb, verified } = await this.#set(kbPerSecond);
-      // Unchanged means ignored; below what is needed means rounded down too far. Either way, try the next rung.
-      const isAccepted = !verified || (tookKb < fastKb && tookKb >= neededKb);
+      // Far above what was asked means ignored; below what is needed means rounded down too far. Either way, try the next rung.
+      const isAccepted = !verified || (tookKb >= neededKb && tookKb <= kbPerSecond * IGNORED_ABOVE_ASKED);
       log.debug("Steady rung tried", {
         device: this.#device,
         askedKb: kbPerSecond,
         tookKb,
         verified,
-        result: rungResult({ isAccepted, tookKb, fastKb }),
+        result: rungResult({ isAccepted, tookKb, neededKb }),
       });
       if (!isAccepted) continue;
       this.#steady = {
@@ -207,9 +195,8 @@ export class DriveSpeedController {
       return;
     }
 
-    // Nothing slower took: stay fast, and don't try again for this disc.
-    log.debug("No rung was accepted, staying fast for this disc", { device: this.#device, neededKb, rungs });
+    // Nothing slower took: leave the drive as the last rung left it, and don't try again for this disc.
+    log.debug("No rung was accepted for this disc", { device: this.#device, neededKb, rungs });
     this.#hasNoSteadySpeed = true;
-    await this.#setFast();
   }
 }

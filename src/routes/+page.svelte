@@ -16,6 +16,7 @@
   import { DiscEjector } from "$lib/drive/DiscEjector.svelte";
   import { canEject } from "$lib/drive/canEject";
   import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
+  import { DISC_FILE_CHUNK_SECONDS } from "$lib/playback/buffering";
   import { notifications } from "$lib/notifications/notifications.svelte";
   import { openSettingsWindow } from "$lib/settings/openSettingsWindow";
   import { settings } from "$lib/settings/settings.svelte";
@@ -52,9 +53,13 @@
 
   const filePlayer = new FilePlayer({
     handler,
-    // Files on the disc are read without the OS's read-ahead, so the drive gets small steady reads.
-    openDecoder: (path) => openRustFileDecoder(path, { readAhead: !driveSpeed.isOnDisc(path) }),
-    onReadPace: (pace) => driveSpeed.applyPace(pace),
+    // Files on the disc are read without the OS's read-ahead, 10 s at a time: fewer drive reads means fewer
+    // times the head has to find its place again, which is the seek noise heard between reads.
+    openDecoder: (path) =>
+      driveSpeed.isOnDisc(path)
+        ? openRustFileDecoder(path, { readAhead: false, chunkSeconds: DISC_FILE_CHUNK_SECONDS })
+        : openRustFileDecoder(path),
+    onReadRate: (rate) => driveSpeed.applyReadRate(rate),
     onBeforePlay: () => {
       player.release();
       mode = "files";

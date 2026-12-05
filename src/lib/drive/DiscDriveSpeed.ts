@@ -1,5 +1,5 @@
 import { createLogger } from "$lib/debugLog/debugLog";
-import type { ReadPace } from "$lib/playback/FilePlayer.svelte";
+import type { FileReadRate } from "$lib/playback/FilePlayer.svelte";
 import { isInside, normalisePath } from "$lib/volumes/paths";
 import type { OpticalVolume } from "$lib/volumes/types";
 import { DriveSpeedController } from "./DriveSpeedController";
@@ -13,7 +13,7 @@ interface Options {
 }
 
 /**
- * Joins the `FilePlayer`'s read pace to the drive of the MP3 disc being played. Holds one `DriveSpeedController`
+ * Joins the `FilePlayer`'s read rate to the drive of the MP3 disc being played. Holds one `DriveSpeedController`
  * for the loaded disc, and none for dropped files, which aren't on a disc.
  */
 export class DiscDriveSpeed {
@@ -27,7 +27,7 @@ export class DiscDriveSpeed {
 
   /**
    * The disc whose files are now playing, or `null` once it has gone. Call with `null` before clearing an ejected
-   * disc's playlist, so its `idle` pace isn't sent to a drive that has nothing in it.
+   * disc's playlist, so nothing more is sent to a drive that has nothing in it.
    */
   setDisc(volume: OpticalVolume | null): void {
     log.debug("Disc for speed control", { device: volume?.device ?? null, mountPath: volume?.mount_path ?? null });
@@ -40,14 +40,15 @@ export class DiscDriveSpeed {
     this.#mountPath = volume ? normalisePath(volume.mount_path) : null;
   }
 
-  /** `FilePlayer`'s `onReadPace`. */
-  applyPace(pace: ReadPace): void {
-    // Dropped files pace too; logged so "nothing happened" can be told apart from "no disc loaded".
-    log.debug("Read pace", { ...pace, hasDisc: this.#controller !== null });
-    if (!this.#controller) return;
-    if (pace.pace === "fast") void this.#controller.readFast();
-    if (pace.pace === "steady") void this.#controller.readSteady(pace);
-    if (pace.pace === "idle") void this.#controller.restore();
+  /**
+   * `FilePlayer`'s `onReadRate`: slows the drive to suit a file it opened. Files that aren't on the loaded disc
+   * (dropped files) are logged and left alone, so they can't change the disc drive's speed.
+   */
+  applyReadRate({ path, bytesPerSecond }: FileReadRate): void {
+    const isOnDisc = this.isOnDisc(path);
+    log.debug("Read rate", { path, bytesPerSecond, isOnDisc });
+    if (!this.#controller || !isOnDisc) return;
+    void this.#controller.readSteady({ bytesPerSecond });
   }
 
   /** Whether `path` is on the loaded disc, where the OS's read-ahead is turned off (see `FileSession::open`). */

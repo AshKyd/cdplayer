@@ -23,7 +23,8 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 
 ## Behaviour
 
-- With read-ahead on, the OS reads a megabyte or more ahead in one burst, and the drive idles long enough to spin down before the next. With it off, each 2 s chunk reaches the drive.
+- With read-ahead on, the OS reads a megabyte or more ahead in one burst, and the drive idles long enough to spin down before the next. With it off, each chunk reaches the drive as asked.
+- `openRustFileDecoder` asks for `LOCAL_FILE_CHUNK_SECONDS` (2 s) chunks, or `chunkSeconds` (capped at `MAX_CHUNK_SECONDS`, 10 s). Both sizes are in `src/lib/playback/buffering.ts`. Files on a disc use `DISC_FILE_CHUNK_SECONDS` (10 s): even slowed down, the drive reads far faster than an MP3 plays, so it waits between reads, and each read after a wait can start with an audible seek. Larger reads mean fewer seeks.
 - A read that starts where the last one ended just decodes on. Any other `start` seeks first: `FormatReader::seek` to the track timestamp, decoder reset, then packets before the target are decoded and dropped so the chunk starts on the exact frame (rounded to the file's own time base).
 - Gapless: symphonia trims encoder delay and padding itself (the mp3 decoder applies `trim_start`/`trim_end` from the LAME tag), so the end of one file joins the next.
 - Channels: mono is doubled; more than two channels keep the front left and right only.

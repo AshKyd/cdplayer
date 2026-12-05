@@ -34,13 +34,20 @@ const MEDIA_ORDER: [OpticalMedia; 3] = [OpticalMedia::Cd, OpticalMedia::Dvd, Opt
 
 // ---- Device path ----
 
-/// `/dev/disk4` becomes `/dev/rdisk4`, the raw device. Anything else is refused, since the page passes the path.
+/// `/dev/disk4` (or a slice such as `/dev/disk4s0`) becomes `/dev/rdisk4`, the whole raw disk. Anything else is
+/// refused, since the page passes the path.
+///
+/// A data disc (MP3 CD) is mounted from a slice, but macOS only hands the console user the whole-disk node: the
+/// slice node is root-only, so opening it fails with "Permission denied". The speed is a drive setting, so the
+/// whole disk is the right node anyway.
 fn raw_device_path(device: &str) -> Result<String, String> {
-    device
+    let disk_number = device
         .strip_prefix("/dev/disk")
         .filter(|rest| !rest.is_empty() && rest.chars().all(|character| character.is_ascii_alphanumeric()))
-        .map(|rest| format!("/dev/rdisk{rest}"))
-        .ok_or_else(|| format!("not a disk device: {device}"))
+        .and_then(|rest| rest.split('s').next())
+        .filter(|number| !number.is_empty() && number.chars().all(|character| character.is_ascii_digit()))
+        .ok_or_else(|| format!("not a disk device: {device}"))?;
+    Ok(format!("/dev/rdisk{disk_number}"))
 }
 
 // ---- Drive calls ----
@@ -104,7 +111,10 @@ mod tests {
     #[test]
     fn opens_only_whole_disk_devices_raw() {
         assert_eq!(raw_device_path("/dev/disk4").unwrap(), "/dev/rdisk4");
+        assert_eq!(raw_device_path("/dev/disk4s0").unwrap(), "/dev/rdisk4");
+        assert_eq!(raw_device_path("/dev/disk12s1").unwrap(), "/dev/rdisk12");
         assert!(raw_device_path("/dev/disk").is_err());
+        assert!(raw_device_path("/dev/diskx").is_err());
         assert!(raw_device_path("/etc/passwd").is_err());
         assert!(raw_device_path("/dev/disk4/../../etc").is_err());
     }

@@ -21,8 +21,10 @@ pub const MAX_CHUNK_SECTORS: u32 = 5 * SECTORS_PER_SECOND;
 /// Sectors the crate leaves out between the last audio track and the data session of a CD-Extra disc.
 const SESSION_GAP_SECTORS: u32 = 11_400;
 
-/// Drive speed multiplier requested so reads run well ahead of real time (a request only; drives may ignore it).
-const REQUESTED_READ_SPEED: u8 = 52;
+/// Drive speed multiplier requested for every read (a request only; drives may ignore it or round it).
+/// Slow on purpose: playback only needs 1x, and 4x still fills the 5 s prebuffer after a seek in about a second.
+/// Full speed made the drive roar on every seek and spin up and down between chunks. 4x is the slowest most drives take.
+const REQUESTED_READ_SPEED: u8 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Track {

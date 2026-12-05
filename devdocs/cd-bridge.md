@@ -19,7 +19,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `Track` has `number`, `first_sector`, `last_sector` and `is_audio`.
 - A track ends where the next one starts, or at the lead-out. Before a data session, 11,400 sectors (`SESSION_GAP_SECTORS`) are left out.
 - `Disc::read_sectors(start_sector, sector_count, deadline)` returns a `ReadOutcome`: raw PCM (16-bit, 44.1 kHz, stereo, 2352 bytes per sector) and `unreadable_sectors`.
-- Reads ask for 52x (`REQUESTED_READ_SPEED`). The drive may ignore this.
+- Reads ask for 4x (`REQUESTED_READ_SPEED`), the slowest most drives take. Playback only needs 1x, and 4x fills the 5 s prebuffer after a seek in about a second, without the noise of full speed. The drive may ignore or round this.
 - Sector numbers are the crate's LBAs. Only `disc` uses their meaning.
 
 ## Error handling

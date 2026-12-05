@@ -34,23 +34,33 @@ const fakeCommands = () => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("DiscDriveSpeed", () => {
-  it("sends paces to the loaded disc's drive only", async () => {
+  it("slows the loaded disc's drive for files on that disc only", async () => {
     const { commands, requests } = fakeCommands();
     const driveSpeed = new DiscDriveSpeed({ commands });
+    const onDisc = { path: "/Volumes/MP3/a.mp3", bytesPerSecond: 40_000 };
 
-    driveSpeed.applyPace({ pace: "fast" });
+    driveSpeed.applyReadRate(onDisc);
     driveSpeed.setDisc(disc);
-    driveSpeed.applyPace({ pace: "fast" });
-    driveSpeed.applyPace({ pace: "steady", bytesPerSecond: 40_000 });
+    // A dropped file at a far higher rate leaves the disc's drive alone.
+    driveSpeed.applyReadRate({ path: "/Users/ash/Music/a.wav", bytesPerSecond: 3_000_000 });
+    driveSpeed.applyReadRate(onDisc);
     await settle();
     driveSpeed.setDisc(null);
-    driveSpeed.applyPace({ pace: "idle" });
+    driveSpeed.applyReadRate(onDisc);
     await settle();
 
-    expect(requests).toEqual([
-      { device: "/dev/disk4", kbPerSecond: MAX_DRIVE_SPEED },
-      { device: "/dev/disk4", kbPerSecond: 1350 },
-    ]);
+    expect(requests).toEqual([{ device: "/dev/disk4", kbPerSecond: 1350 }]);
+  });
+
+  it("gives the drive its own speed back on close", async () => {
+    const { commands, requests } = fakeCommands();
+    const driveSpeed = new DiscDriveSpeed({ commands });
+    driveSpeed.setDisc(disc);
+    driveSpeed.applyReadRate({ path: "/Volumes/MP3/a.mp3", bytesPerSecond: 40_000 });
+    driveSpeed.restore();
+    await settle();
+
+    expect(requests.at(-1)).toEqual({ device: "/dev/disk4", kbPerSecond: MAX_DRIVE_SPEED });
   });
 
   it("knows which files are on the disc", () => {

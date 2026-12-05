@@ -122,7 +122,7 @@ Because CD tracks are split precisely on sample boundaries and every chunk is pl
 
 1. **Drive Spin-Up Latency:**
    * *Issue:* Optical drives spin down when idle, and the first read can take 2-4 seconds. Seeks also cost time while the head repositions.
-   * *Solution:* Do not pre-fetch whole tracks; at 1x a 4-minute track takes 4 minutes to read. Instead, keep a ~30 s lead of decoded chunks (see section 4) and read at max drive speed so reads run well ahead of real time. The next track's opening sectors are read before the current track ends. Show a loading state on first play and after a seek, since the first chunk can still take a few seconds.
+   * *Solution:* Do not pre-fetch whole tracks; at 1x a 4-minute track takes 4 minutes to read. Instead, keep a ~30 s lead of decoded chunks (see section 4) and read at 4x, which runs well ahead of real time without the noise of full speed ([drive-speed.md](drive-speed.md)). The lead and chunk sizes are shared with the file player in `src/lib/playback/buffering.ts`. The next track's opening sectors are read before the current track ends. Show a loading state on first play and after a seek, since the first chunk can still take a few seconds.
 2. **Licensing:**
    * *Issue:* libcdio is GPL, which would constrain how the app can be distributed.
    * *Solution:* Use `cd-da-reader` (MIT), which has no native C dependencies. Check dependency licences (e.g. with `cargo deny`) before release.

@@ -45,18 +45,17 @@ const fakeDrive = ({
 const mp3 = { bytesPerSecond: 40_000 };
 
 describe("DriveSpeedController", () => {
-  it("climbs past an ignored speed to the slowest the drive takes", async () => {
+  it("climbs past an ignored speed to the slowest the drive takes, without asking for full speed first", async () => {
     const drive = fakeDrive();
     const controller = new DriveSpeedController({
       device: "/dev/disk4",
       commands: drive.commands,
     });
 
-    await controller.readFast();
     await controller.readSteady(mp3);
 
     // 1x DVD (1350) is ignored, 2x (2700) rounds down to... nothing below 2770, so it is ignored too; 4x takes 2770.
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 1350, 2700, 5400]);
+    expect(drive.requests).toEqual([1350, 2700, 5400]);
     expect(drive.currentKb()).toBe(2770);
   });
 
@@ -75,20 +74,48 @@ describe("DriveSpeedController", () => {
     expect(rungLines[0]).toContain('"result":"rounded too low"');
   });
 
-  it("reuses the speed it found", async () => {
+  it("does nothing for a file the current speed already covers", async () => {
     const drive = fakeDrive();
     const controller = new DriveSpeedController({
       device: "/dev/disk4",
       commands: drive.commands,
     });
-    await controller.readFast();
     await controller.readSteady(mp3);
     drive.requests.length = 0;
 
-    await controller.readFast();
+    await controller.readSteady({ bytesPerSecond: 16_000 });
     await controller.readSteady(mp3);
 
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 2770]);
+    expect(drive.requests).toEqual([]);
+  });
+
+  it("reuses the speed it found after a restore", async () => {
+    const drive = fakeDrive();
+    const controller = new DriveSpeedController({
+      device: "/dev/disk4",
+      commands: drive.commands,
+    });
+    await controller.readSteady(mp3);
+    await controller.restore();
+    drive.requests.length = 0;
+
+    await controller.readSteady(mp3);
+
+    expect(drive.requests).toEqual([2770]);
+  });
+
+  it("accepts a drive that is still slowed from an earlier run", async () => {
+    const drive = fakeDrive();
+    const controller = new DriveSpeedController({ device: "/dev/disk4", commands: drive.commands });
+    await controller.readSteady(mp3);
+
+    // A new controller (the app restarted) finds the drive at 2770 and ignoring 1x and 2x.
+    const restarted = new DriveSpeedController({ device: "/dev/disk4", commands: drive.commands });
+    drive.requests.length = 0;
+    await restarted.readSteady(mp3);
+
+    expect(drive.requests).toEqual([1350, 2700]);
+    expect(drive.currentKb()).toBe(2770);
   });
 
   it("moves up when the drive rounds below what the file needs", async () => {
@@ -101,25 +128,26 @@ describe("DriveSpeedController", () => {
 
     await controller.readSteady({ bytesPerSecond: 176_400 });
 
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 704, 1408]);
+    expect(drive.requests).toEqual([704, 1408]);
     expect(drive.currentKb()).toBe(1400);
   });
 
-  it("stays fast when the drive takes nothing slower", async () => {
-    const drive = fakeDrive({ supportedKb: [22160] });
+  it("stops searching when the drive takes nothing slower", async () => {
+    // Only 32x DVD, above the top rung (16x, 22160), which it would report back unchanged.
+    const drive = fakeDrive({ supportedKb: [44320] });
     const controller = new DriveSpeedController({
       device: "/dev/disk4",
       commands: drive.commands,
     });
 
     await controller.readSteady(mp3);
-    await controller.readFast();
+    await controller.restore();
     drive.requests.length = 0;
     await controller.readSteady(mp3);
 
     // The search isn't repeated for every file.
     expect(drive.requests).toEqual([]);
-    expect(drive.currentKb()).toBe(22160);
+    expect(drive.currentKb()).toBe(44320);
   });
 
   it("trusts a drive that can't report its speed", async () => {
@@ -131,22 +159,7 @@ describe("DriveSpeedController", () => {
 
     await controller.readSteady(mp3);
 
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 1350]);
-  });
-
-  it("does nothing for the mode it is already in", async () => {
-    const drive = fakeDrive();
-    const controller = new DriveSpeedController({
-      device: "/dev/disk4",
-      commands: drive.commands,
-    });
-
-    await controller.readFast();
-    await controller.readFast();
-    await controller.restore();
-    await controller.restore();
-
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, MAX_DRIVE_SPEED]);
+    expect(drive.requests).toEqual([1350]);
   });
 
   it("runs calls one at a time, in order", async () => {
@@ -156,11 +169,11 @@ describe("DriveSpeedController", () => {
       commands: drive.commands,
     });
 
-    void controller.readFast();
     void controller.readSteady(mp3);
     await controller.restore();
+    await controller.restore();
 
-    expect(drive.requests).toEqual([MAX_DRIVE_SPEED, 1350, 2700, 5400, MAX_DRIVE_SPEED]);
+    expect(drive.requests).toEqual([1350, 2700, 5400, MAX_DRIVE_SPEED]);
     expect(drive.currentKb()).toBe(22160);
   });
 
@@ -171,7 +184,6 @@ describe("DriveSpeedController", () => {
       commands: drive.commands,
     });
 
-    await controller.readFast();
     await controller.readSteady(mp3);
     await controller.restore();
 
@@ -192,13 +204,13 @@ describe("DriveSpeedController with a drive that stops answering", () => {
     };
     const controller = new DriveSpeedController({ device: "/dev/disk4", commands, commandTimeoutMs: 1000 });
 
-    const fast = controller.readFast();
+    const steady = controller.readSteady(mp3);
     await vi.advanceTimersByTimeAsync(1000);
-    await fast;
+    await steady;
 
     // Dropped straight away instead of queueing behind the stuck call.
     await controller.restore();
-    expect(setCalls).toEqual([MAX_DRIVE_SPEED]);
+    expect(setCalls).toEqual([176]);
     vi.useRealTimers();
   });
 });
