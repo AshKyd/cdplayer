@@ -37,6 +37,8 @@
   let playlistVisible = $state(true);
   let lastEvent = $state("");
   let scenario = $state<(typeof scenarios)[number]>("Disc with cover");
+  /** For the "Compact" story: whether a playable disc is in the tray. */
+  let discInTray = $state(false);
 
   const scenarioMetadata = $derived(
     scenario === "Disc with cover" ? { ...disc, coverUrl: sampleCover } : scenario === "Disc without cover" ? disc : null,
@@ -82,6 +84,26 @@
 <Story name="No disc" asChild>
   <UIRoot>
     <AppControls metadata={null} message="No disc" transportDisabled seekDisabled playlistToggleable={false} />
+  </UIRoot>
+</Story>
+
+<!-- The bar drops its seek row when there's nothing playable, and grows it back when a disc goes in. -->
+<Story name="Compact without a disc" asChild>
+  <UIRoot>
+    <p class="scenarios">
+      <button type="button" onclick={() => (discInTray = !discInTray)}>{discInTray ? "Eject disc" : "Insert disc"}</button>
+    </p>
+    <AppControls
+      metadata={discInTray ? disc : null}
+      message="No disc"
+      positionSeconds={discInTray ? 92 : 0}
+      durationSeconds={discInTray ? TRACK_SECONDS : 0}
+      transportDisabled={!discInTray}
+      seekDisabled={!discInTray}
+      canPrevious={discInTray}
+      canNext={discInTray}
+      playlistToggleable={discInTray}
+    />
   </UIRoot>
 </Story>
 

@@ -70,12 +70,6 @@
     visibility: hidden;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .seek {
-      transition: none;
-    }
-  }
-
   .slider {
     flex: 1;
     min-width: 0;

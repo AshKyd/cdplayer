@@ -88,9 +88,15 @@
     onseek = noop,
     onsettings = noop,
   }: Props = $props();
+
+  /**
+   * Nothing playable and no seek bar to show (no disc, reading one, or a disc with no audio tracks):
+   * the seek row's empty space is collapsed so the bar is only as tall as the buttons.
+   */
+  const compact = $derived(transportDisabled && seekDisabled);
 </script>
 
-<header>
+<header class:compact>
   <!-- Always shown, and kept across discs, so the cover's space can slide in and out as the source changes. -->
   <div class="album" inert={playPauseOnly}>
     <AlbumHeader {metadata} {message} {busy} {coverOpen} {track} {coverless} {onopencover} />
@@ -124,7 +130,9 @@
     <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" onclick={onsettings} />
   </div>
   <div class="seek" inert={playPauseOnly}>
-    <SeekBar {positionSeconds} {durationSeconds} disabled={seekDisabled} {trackKey} {onseek} />
+    <div class="seek-inner">
+      <SeekBar {positionSeconds} {durationSeconds} disabled={seekDisabled} {trackKey} {onseek} />
+    </div>
   </div>
 </header>
 
@@ -139,6 +147,13 @@
     gap: 0.5rem 1.5rem;
     align-items: center;
     padding-block: 1rem;
+    transition: row-gap 0.2s;
+  }
+
+  /* ---- Compact: no seek row ---- */
+  /* The seek row shrinks to nothing (and its gap with it) while the seek bar fades out, so the bar slides down to just the buttons. */
+  header.compact {
+    row-gap: 0;
   }
 
   .album {
@@ -158,10 +173,32 @@
     gap: 0.125rem;
   }
 
+  /* A one-row grid so the row's height can animate between its content height (1fr) and nothing (0fr). */
   .seek {
     grid-area: seek;
+    display: grid;
+    grid-template-rows: 1fr;
+    min-width: 0;
+    transition: grid-template-rows 0.2s;
+  }
+
+  header.compact .seek {
+    grid-template-rows: 0fr;
+  }
+
+  /* min-height: 0 lets the row reach 0fr; the hidden seek bar overflows it invisibly. */
+  .seek-inner {
     display: flex;
     min-width: 0;
+    min-height: 0;
+  }
+
+  /* The height change is movement; the seek bar's own fade stays. */
+  @media (prefers-reduced-motion: reduce) {
+    header,
+    .seek {
+      transition: none;
+    }
   }
 
   /* Narrow: the transport keeps the middle column, so it stays centred; the album and buttons share the row below. */
