@@ -2,7 +2,7 @@
 
 Slows the optical drive down while an MP3 disc's files play, so it turns slowly and quietly instead of reading in bursts at full speed and spinning down in between. It never asks for full speed while playing: even after a seek, the slow speed fills the prebuffer in well under a second, and every speed change makes the drive re-spin. It gives the drive its own speed back when the app closes.
 
-Audio CDs don't use this: the CD bridge asks for 4x on every read ([cd-bridge.md](cd-bridge.md)).
+Audio CDs don't use the JS side of this: the CD bridge asks for 4x once per open through `set_drive_speed()` in Rust ([cd-bridge.md](cd-bridge.md)).
 
 Rust only talks to the drive. Which speed to ask for, and when, is decided in JS.
 

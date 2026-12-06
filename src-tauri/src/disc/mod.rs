@@ -7,11 +7,13 @@ pub mod cd_text;
 pub mod eject;
 #[cfg(test)]
 pub mod fake;
+pub mod read_speed;
 pub mod reader;
 
 use cd_da_reader::{CdReader, CdReaderError, ReadOptions, ReadSpeed};
+use read_speed::ReadSpeedState;
 use serde::Serialize;
-use std::{fmt::Debug, time::Instant};
+use std::{cell::Cell, fmt::Debug, time::Instant};
 
 /// CD-DA sectors per second of audio.
 pub const SECTORS_PER_SECOND: u32 = 75;
@@ -20,11 +22,6 @@ pub const MAX_CHUNK_SECTORS: u32 = 5 * SECTORS_PER_SECOND;
 
 /// Sectors the crate leaves out between the last audio track and the data session of a CD-Extra disc.
 const SESSION_GAP_SECTORS: u32 = 11_400;
-
-/// Drive speed multiplier requested for every read (a request only; drives may ignore it or round it).
-/// Slow on purpose: playback only needs 1x, and 4x still fills the 5 s prebuffer after a seek in about a second.
-/// Full speed made the drive roar on every seek and spin up and down between chunks. 4x is the slowest most drives take.
-const REQUESTED_READ_SPEED: u8 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Track {
@@ -43,8 +40,10 @@ pub struct Toc {
 pub struct Disc {
     reader: CdReader,
     read_options: ReadOptions,
-    /// The drive's device path as the crate names it (`disk6`, `/dev/sr0`, `\\.\E:`), for `cd_text`.
+    /// The drive's device path as the crate names it (`disk6`, `/dev/sr0`, `\\.\E:`), for `cd_text` and `read_speed`.
     drive_path: String,
+    /// What read speed has been asked of the drive since this open (see `read_speed`).
+    read_speed: Cell<ReadSpeedState>,
 }
 
 fn describe(error: impl Debug) -> String {
@@ -58,8 +57,14 @@ impl Disc {
         let drives = CdReader::list_drives().map_err(describe)?;
         let drive = drives.iter().find(|drive| drive.has_audio_cd).ok_or_else(|| describe(CdReaderError::NoUsableDrive))?;
         let reader = CdReader::open(drive).map_err(describe)?;
-        let read_options = ReadOptions::default().with_read_speed(ReadSpeed::CustomMultiplier(REQUESTED_READ_SPEED));
-        Ok(Self { reader, read_options, drive_path: drive.path.clone() })
+        // The crate never sends a speed request: `read_speed` asks once per open instead, and a refusal isn't fatal.
+        let read_options = ReadOptions::default().with_read_speed(ReadSpeed::Unchanged);
+        Ok(Self {
+            reader,
+            read_options,
+            drive_path: drive.path.clone(),
+            read_speed: Cell::new(ReadSpeedState::for_drive(&drive.path)),
+        })
     }
 
     pub fn read_toc(&self) -> Result<Toc, String> {
@@ -107,13 +112,41 @@ impl SectorSource for Disc {
     }
 
     /// The crate already retries each read (4 attempts, shrinking the request); sectors that still
-    /// fail are replaced with silence, see `read_salvaging`.
+    /// fail are replaced with silence, see `read_salvaging`. The first read after an open slows the drive, and a
+    /// clean read that is too slow for playback gives it its own speed back (see `read_speed`).
     fn read_sectors(&self, start_sector: i32, sector_count: u32, deadline: Instant) -> Result<ReadOutcome, String> {
-        read_salvaging(start_sector, sector_count, deadline, &mut |start, count| {
+        // ---- Slow the drive once per open ----
+        let (state, speed) = self.read_speed.get().before_read();
+        self.read_speed.set(state);
+        if let Some(kb_per_second) = speed {
+            read_speed::request(&self.drive_path, kb_per_second);
+        }
+
+        // ---- Read ----
+        let started = Instant::now();
+        let outcome = read_salvaging(start_sector, sector_count, deadline, &mut |start, count| {
             self.reader
                 .read_sector_range(start as u32, count, &self.read_options)
                 .map_err(describe)
-        })
+        })?;
+        if outcome.unreadable_sectors > 0 {
+            return Ok(outcome);
+        }
+
+        // ---- Check the slowed drive keeps up ----
+        let elapsed = started.elapsed();
+        let (state, speed) = state.after_clean_read(sector_count, elapsed);
+        self.read_speed.set(state);
+        if let Some(kb_per_second) = speed {
+            log::warn!(
+                "[cd-reader] {} read {sector_count} sectors in {} ms, too slow for playback: giving it its own speed back",
+                self.drive_path,
+                elapsed.as_millis()
+            );
+            read_speed::remember_too_slow(&self.drive_path);
+            read_speed::request(&self.drive_path, kb_per_second);
+        }
+        Ok(outcome)
     }
 }
 

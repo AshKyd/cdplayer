@@ -7,6 +7,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `src-tauri/src/lib.rs`: starts the reader, registers the `cd-track` protocol and the `get_toc` command.
 - `src-tauri/src/disc/mod.rs`: `Disc`, `Toc`, `Track`, `SectorSource` and constants.
 - `src-tauri/src/disc/reader.rs`: `spawn_reader()`, `spawn_reader_with()` and `DiscHandle`.
+- `src-tauri/src/disc/read_speed.rs`: `ReadSpeedState` and `request()`, the read speed asked of the drive.
 - `src-tauri/src/protocol.rs`: the `cd-track` URI scheme.
 - `src-tauri/src/commands.rs`: `get_toc` and `DiscState`.
 - `src-tauri/src/panic_guard.rs`: `catch_panic()`, used by the reader thread and the protocol handler ([hang-protection.md](hang-protection.md)).
@@ -19,7 +20,12 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - `Track` has `number`, `first_sector`, `last_sector` and `is_audio`.
 - A track ends where the next one starts, or at the lead-out. Before a data session, 11,400 sectors (`SESSION_GAP_SECTORS`) are left out.
 - `Disc::read_sectors(start_sector, sector_count, deadline)` returns a `ReadOutcome`: raw PCM (16-bit, 44.1 kHz, stereo, 2352 bytes per sector) and `unreadable_sectors`.
-- Reads ask for 4x (`REQUESTED_READ_SPEED`), the slowest most drives take. Playback only needs 1x, and 4x fills the 5 s prebuffer after a seek in about a second, without the noise of full speed. The drive may ignore or round this.
+- Read speed (`disc/read_speed.rs`):
+  - The crate never sends a speed request (`ReadSpeed::Unchanged`). It sent one before every read and failed the read if the drive refused it.
+  - Instead, the first read after each open asks for 4x (`PLAYBACK_KB_PER_SECOND`, 706 KB/s) through `volumes::drive_speed` ([drive-speed.md](drive-speed.md)). 4x is the slowest most drives take: playback only needs 1x, and 4x fills the 5 s prebuffer after a seek in about a second, without the noise of full speed.
+  - A refused request is logged (`[cd-reader]`, warn) and ignored. The drive reads at its own speed.
+  - If a clean read of at least 1 s of audio runs slower than 2x real time (`MIN_PLAYBACK_MULTIPLE`), the drive gets its own speed back (65535) and is remembered for the rest of the run, so later opens leave it alone. The first clean read after slowing isn't judged, since it includes the re-spin.
+  - The decisions are in `ReadSpeedState`, which has no drive calls.
 - Sector numbers are the crate's LBAs. Only `disc` uses their meaning.
 
 ## Error handling
@@ -85,5 +91,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - No re-read and compare (no verification of audio the drive reports as read fine), and no interpolation over unreadable sectors: they are silent.
 - CD-Text is returned raw and parsed in JS ([cd-text.md](cd-text.md)).
 - The first read after idle can take a few seconds while the drive spins up.
+- Each open sends the 4x request again, so the drive may re-spin when playback resumes after more than 1 s idle.
+- Linux: the speed request opens `/dev/srN` read-write. A user without write access to the drive gets no 4x; playback still works.
 - During playback the drive is open while chunks are read and for 1 s after, so an eject can still be refused for a moment. If it succeeds, the next read fails and playback stops.
 - That an open handle blocks eject on macOS is the expected cause, not confirmed on hardware. Check by ejecting while idle.
