@@ -736,6 +736,7 @@ describe("CDPlayer", () => {
       expect(parts.player.status).toBe("ready");
       expect(parts.player.metadata?.album).toBe("First Album");
       expect(parts.player.trackTitle(discTracks[0])).toBe("One");
+      expect(parts.player.trackArtist(discTracks[0])).toBe("The Band");
       expect(parts.player.trackArtist(discTracks[2])).toBe("Guest");
     });
 

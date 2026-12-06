@@ -16,14 +16,14 @@
 
   let { rows, currentTrackNumber, playing, onplay }: Props = $props();
 
-  /** The artist column is only for compilations, where tracks have their own artist. */
-  const hasTrackArtists = $derived(rows.some(({ artist }) => artist));
+  /** An unknown disc or untagged files have no artists; an empty column would only take width from the title. */
+  const hasArtists = $derived(rows.some(({ artist }) => artist));
 
   // With `autoFit`, columns without a `width` fit their content; `fitFlex` columns share the spare width.
   const columns = $derived<DetailsTableColumn<TrackRow>[]>([
     { key: "number", label: "#", align: "right", cell: numberCell, hideInList: true },
     { key: "title", label: "Title", fitFlex: 2, cell: titleCell },
-    ...(hasTrackArtists ? [{ key: "artist", label: "Artist", fitFlex: 1 }] : []),
+    ...(hasArtists ? [{ key: "artist", label: "Artist", fitFlex: 1 }] : []),
     { key: "duration", label: "Time", align: "right", cell: durationCell },
   ]);
 

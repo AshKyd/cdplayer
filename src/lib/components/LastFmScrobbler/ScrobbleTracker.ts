@@ -143,7 +143,7 @@ export const playbackSnapshot = (player: CDPlayer): PlaybackSnapshot => {
     isActive: isPlaybackActive(player.status),
     trackNumber: current?.number ?? null,
     title: current ? player.trackTitle(current) : "",
-    artist: (current && player.trackArtist(current)) || player.metadata?.artist || "",
+    artist: current ? player.trackArtist(current) : "",
     // Without metadata `trackTitle()` is "Track N"; the artist check above keeps those from being sent.
     album: player.metadata?.album ?? "",
     positionSeconds: player.positionSeconds,

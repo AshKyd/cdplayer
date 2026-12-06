@@ -282,10 +282,9 @@ export class CDPlayer {
     return this.metadata?.tracks.find((track) => track.number === number)?.title || `Track ${number}`;
   }
 
-  /** The track's own artist from MusicBrainz when it differs from the album's (a compilation), otherwise empty. */
+  /** The track's artist, falling back to the album's. Empty if the disc wasn't found. */
   trackArtist({ number }: Track): string {
-    const artist = this.metadata?.tracks.find((track) => track.number === number)?.artist ?? "";
-    return artist === this.metadata?.artist ? "" : artist;
+    return this.metadata?.tracks.find((track) => track.number === number)?.artist || this.metadata?.artist || "";
   }
 
   /** Fills `target` with the latest output samples (128 = silence) for a visualiser. `false` if there is no audio yet. */

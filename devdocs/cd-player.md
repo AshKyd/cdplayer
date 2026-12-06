@@ -23,7 +23,7 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 - Playback state: `trackNumber`, `positionSeconds`, `durationSeconds` (length of the current track), `error`, `queue`, `unreadableSectors`, `interrupted`.
 - `status` is one of `noDisc`, `loadingMetadata`, `ready`, `loading`, `playing`, `buffering` and `paused`. What each means, and which moves between them are allowed, is in [player-lifecycle.md](player-lifecycle.md). Playing is only possible from `ready` onward, so nothing plays before the track names are settled.
 - `interrupted`: true while the system has stopped the audio without being asked (sleep, an output device change). The UI shows "press Play".
-- `trackTitle(track)` and `trackArtist(track)`: names from MusicBrainz, or "Track N" and empty.
+- `trackTitle(track)` and `trackArtist(track)`: names from MusicBrainz or CD-Text, or "Track N" and empty. The artist falls back to the album's.
 - `queue`: the playing track first, then the tracks after it.
 - `play(track, timeSeconds = 0)`: stops the current queue, then plays `track` alone from `timeSeconds`.
 - `playQueue(tracks, timeSeconds = 0)`: stops the current queue, then plays `tracks` in order, starting the first at `timeSeconds`. Data tracks are skipped.

@@ -162,7 +162,7 @@ export const nowPlayingState = (player: CDPlayer): NowPlayingState => {
   return {
     status: player.status,
     title: current ? player.trackTitle(current) : "",
-    artist: (current && player.trackArtist(current)) || player.metadata?.artist || "",
+    artist: current ? player.trackArtist(current) : "",
     album: player.metadata?.album ?? "",
     coverUrl: player.metadata?.coverUrl ?? null,
     positionSeconds: player.positionSeconds,

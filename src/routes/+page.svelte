@@ -215,7 +215,7 @@
     if (!track?.is_audio) return null;
     return {
       title: player.trackTitle(track),
-      artist: player.trackArtist(track) || player.metadata?.artist || "",
+      artist: player.trackArtist(track),
       year: player.metadata?.year ?? "",
     };
   });

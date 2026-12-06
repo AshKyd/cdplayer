@@ -2,7 +2,7 @@ export interface TrackMetadata {
   /** Track number on the disc. */
   number: number;
   title: string;
-  /** The track's artist; the same as the album's unless this is a compilation. */
+  /** The track's artist; the album's when the source has none for the track. */
   artist: string;
 }
 

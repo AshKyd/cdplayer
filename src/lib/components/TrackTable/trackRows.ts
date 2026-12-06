@@ -8,7 +8,7 @@ export interface TrackRow {
   /** Position in the list, from 1. */
   number: number;
   title: string;
-  /** The track's own artist, or empty when it is the album's (so only compilations show one). */
+  /** The track's artist, or empty when unknown. */
   artist: string;
   /** `m:ss`, empty for a data track or a file not yet opened. */
   duration: string;
