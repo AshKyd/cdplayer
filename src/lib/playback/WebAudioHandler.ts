@@ -11,6 +11,13 @@ const START_DELAY_SECONDS = 0.05;
 /** Samples in one waveform snapshot (the analyser's FFT size). About 46 ms of audio at 44.1 kHz. */
 export const WAVEFORM_SAMPLES = 2048;
 
+/**
+ * Audio that is cut while it plays (a track change, a skip, a stop) fades out over this long first, and audio
+ * that starts mid-track fades in over it. Stopping a waveform mid-swing clicks, and on macOS that click can be
+ * left in the output buffer and heard as a short scratch at the start of the next track. Short enough not to be heard as a fade.
+ */
+const CUT_FADE_SECONDS = 0.015;
+
 /** A volume change glides over this long, so dragging the slider doesn't crackle ("zipper" noise). */
 const VOLUME_GLIDE_SECONDS = 0.05;
 
@@ -88,6 +95,8 @@ export class WebAudioHandler {
   #waveformHistory: Array<{ time: number; samples: Uint8Array }> = [];
   /** Bumped by `suspend()`, `resume()` and `stop()`, so a fade-out that was overtaken doesn't suspend the context. */
   #fadeToken = 0;
+  /** Context time at which the last cut's fade-out (`#cutSegments`) ends. `suspend()` waits for it, so the fade isn't frozen half-way. */
+  #cutEndsAt = 0;
   #segments: Segment[] = [];
   #baseTime = 0;
   #scheduledFrames = 0;
@@ -113,6 +122,9 @@ export class WebAudioHandler {
     const context = this.#createContext();
     this.#context = context;
     this.#gain = context.createGain();
+    // A pause requested before the first segment holds the output silent from the start: the context runs until
+    // its `suspend()` lands, and audio scheduled in that window would otherwise be heard at full gain.
+    if (this.#suspendRequested) this.#gain.gain.value = 0;
     // The analyser passes audio through untouched; it only lets the UI read the waveform (post-fade).
     this.#analyser = context.createAnalyser();
     this.#analyser.fftSize = WAVEFORM_SAMPLES;
@@ -128,15 +140,20 @@ export class WebAudioHandler {
     return context;
   }
 
-  #handleStateChange({ state }: AudioContext): void {
+  #handleStateChange(context: AudioContext): void {
+    const { state } = context;
     if (state === "running") {
       if (!this.#interrupted) return;
       this.#interrupted = false;
+      // The system stopped the audio mid-waveform; bring it back with a fade rather than at full gain.
+      this.#rampGain(context, 1, Math.max(this.#fadeSeconds(), CUT_FADE_SECONDS), 0);
       this.onInterruption(false);
       return;
     }
     if (this.#suspendRequested || state === "closed") return;
 
+    // Silent until it runs again (the clock is stopped, so this takes effect at once), then faded back in above.
+    this.#rampGain(context, 0, 0);
     if (!this.#interrupted) {
       this.#interrupted = true;
       this.onInterruption(true);
@@ -257,6 +274,9 @@ export class WebAudioHandler {
       this.#playedBeforeBase += this.#scheduledFrames / SAMPLE_RATE;
       this.#baseTime = context.currentTime + START_DELAY_SECONDS;
       this.#scheduledFrames = 0;
+      // After an underrun the audio picks up mid-waveform, so fade it in. Not while pausing or paused (a new
+      // run starts that way): `resume()` fades in then.
+      if (!this.#suspendRequested) this.#fadeInAt(this.#baseTime);
     }
 
     this.#schedule(context, buffer, this.#scheduledFrames, 0);
@@ -296,12 +316,14 @@ export class WebAudioHandler {
     if (cutFrame < this.#segments[0].startFrame || cutFrame >= this.#scheduledFrames) return false;
 
     const kept = this.#segments.filter(({ startFrame, frames }) => startFrame + frames > cutFrame);
-    this.#segments.forEach((segment) => this.#detach(segment));
-    this.#segments = [];
+    this.#cutSegments(context);
     this.#waveformHistory = [];
 
     // The audio at the cut now plays at the new anchor; everything after keeps its distance from it.
+    // The anchor is after the cut's fade-out ends (START_DELAY_SECONDS > CUT_FADE_SECONDS), so the two never overlap.
     this.#baseTime = context.currentTime + START_DELAY_SECONDS;
+    // It lands mid-waveform, so fade it in. Not while pausing or paused: `resume()` fades in then.
+    if (!this.#suspendRequested) this.#fadeInAt(this.#baseTime);
     kept.forEach(({ buffer, startFrame, offsetFrames }) => {
       const skippedFrames = Math.max(0, cutFrame - startFrame);
       this.#schedule(context, buffer, Math.max(0, startFrame - cutFrame), offsetFrames + skippedFrames);
@@ -322,13 +344,27 @@ export class WebAudioHandler {
 
     const token = ++this.#fadeToken;
     const fadeSeconds = this.#fadeSeconds();
-    const isAudible = context.state === "running" && this.#segments.length > 0;
-    if (fadeSeconds > 0 && isAudible) {
-      this.#rampGain(context, 0, fadeSeconds);
-      await sleep(fadeSeconds * 1000);
+    const isRunning = context.state === "running";
+    const isAudible = isRunning && this.#segments.length > 0;
+    const isFading = fadeSeconds > 0 && isAudible;
+    if (isFading) this.#rampGain(context, 0, fadeSeconds);
+
+    // Wait for this fade, and for a cut's fade-out still under way (a new track suspends straight after `stop()`):
+    // suspending part-way would leave the cut audio to finish, unfaded, on the next resume.
+    const fadeEndsAt = Math.max(isFading ? context.currentTime + fadeSeconds : 0, this.#cutEndsAt);
+    // Then let the output drain. Audio is rendered `latencySeconds` ahead of the speakers, and suspending stops the
+    // output with that much still in its buffer, which plays when the context resumes (heard as a scratch at the
+    // start of the next track on macOS). Waiting until the fade has reached the speakers leaves only silence there.
+    const drainEndsAt = fadeEndsAt > 0 ? fadeEndsAt + this.latencySeconds : 0;
+    const waitSeconds = isRunning ? drainEndsAt - context.currentTime : 0;
+    if (waitSeconds > 0) {
+      await sleep(waitSeconds * 1000);
       // Resumed or stopped during the fade: leave the context running.
       if (token !== this.#fadeToken) return;
     }
+    // Hold the output silent while suspended. `context.suspend()` takes a moment to land, and a new run appends
+    // its first audio straight after asking for it; that audio must not be heard before `resume()` fades it in.
+    this.#rampGain(context, 0, 0);
     await context.suspend();
   }
 
@@ -367,10 +403,9 @@ export class WebAudioHandler {
     return false;
   }
 
-  /** Silences and drops everything scheduled, and resets the clock for the next `appendSegment`. */
+  /** Silences (with a short fade if it is sounding) and drops everything scheduled, and resets the clock for the next `appendSegment`. */
   stop(): void {
-    this.#segments.forEach((segment) => this.#detach(segment));
-    this.#segments = [];
+    if (this.#context) this.#cutSegments(this.#context);
     this.#waveformHistory = [];
     this.#scheduledFrames = 0;
     this.#baseTime = 0;
@@ -378,21 +413,61 @@ export class WebAudioHandler {
     // A suspended context would delay the next play; make sure it is running again.
     this.#suspendRequested = false;
     this.#fadeToken++;
+    // Full gain for the next run; `#rampGain` holds it back until a cut's fade-out has ended.
     if (this.#context) this.#rampGain(this.#context, 1, 0);
     void this.#context?.resume().catch(() => {});
   }
 
-  /** Moves the output volume to `target` over `seconds` (immediately if 0), from `from` (default: where it is now). */
+  /**
+   * Stops and drops every scheduled segment. If any is sounding, the output fades out over `CUT_FADE_SECONDS`
+   * and the segments stop when it ends; otherwise they stop at once. Returns the context time the cut audio
+   * stops at, or 0 if it stopped at once.
+   */
+  #cutSegments(context: AudioContext): number {
+    const isSounding =
+      context.state === "running" && this.#segments.some((segment) => this.#hasStarted(context, segment));
+    const cutAt = isSounding ? context.currentTime + CUT_FADE_SECONDS : 0;
+    if (isSounding) {
+      this.#rampGain(context, 0, CUT_FADE_SECONDS);
+      this.#cutEndsAt = cutAt;
+    }
+    this.#segments.forEach((segment) => this.#detach(segment, cutAt));
+    this.#segments = [];
+    return cutAt;
+  }
+
+  /** Fades the output in from silence over `CUT_FADE_SECONDS`, starting at context time `time`. */
+  #fadeInAt(time: number): void {
+    const param = this.#gain?.gain;
+    if (!param) return;
+    param.setValueAtTime(0, time);
+    param.linearRampToValueAtTime(1, time + CUT_FADE_SECONDS);
+  }
+
+  /**
+   * Moves the output volume to `target` over `seconds` (immediately if 0), from `from` (default: where it is now).
+   * A cut still fading out (`#cutSegments`) is kept and the move starts, from silence, once it ends: raising the
+   * gain earlier would bring the cut audio back and end it with a click. That happens on a second `stop()`, or a
+   * `resume()` or pause straight after one.
+   */
   #rampGain(context: AudioContext, target: number, seconds: number, from = this.#gain?.gain.value ?? 1): void {
     const param = this.#gain?.gain;
     if (!param) return;
-    param.cancelScheduledValues(context.currentTime);
+    const now = context.currentTime;
+    param.cancelScheduledValues(now);
+
+    const isCutPending = this.#cutEndsAt > now;
+    if (isCutPending) {
+      param.setValueAtTime(param.value, now);
+      param.linearRampToValueAtTime(0, this.#cutEndsAt);
+    }
+    const startAt = isCutPending ? this.#cutEndsAt : now;
     if (seconds <= 0) {
-      param.setValueAtTime(target, context.currentTime);
+      param.setValueAtTime(target, startAt);
       return;
     }
-    param.setValueAtTime(from, context.currentTime);
-    param.linearRampToValueAtTime(target, context.currentTime + seconds);
+    param.setValueAtTime(isCutPending ? 0 : from, startAt);
+    param.linearRampToValueAtTime(target, startAt + seconds);
   }
 
   /** Schedules `buffer` from its `offsetFrames`-th frame to start `startFrame` frames after the anchor. */
@@ -411,11 +486,14 @@ export class WebAudioHandler {
     this.#segments.push(segment);
   }
 
-  /** Stops a segment without letting it report that it ended. */
-  #detach({ source }: Segment): void {
-    source.onended = null;
-    source.stop();
-    source.disconnect();
+  /**
+   * Stops a segment at context time `stopAt` (0 is now) without letting it report that it ended. A later stop
+   * keeps it connected until then, so its fade-out is heard.
+   */
+  #detach({ source }: Segment, stopAt = 0): void {
+    source.onended = stopAt > 0 ? () => source.disconnect() : null;
+    source.stop(stopAt);
+    if (stopAt === 0) source.disconnect();
   }
 
   #hasStarted(context: AudioContext, { startFrame }: Segment): boolean {

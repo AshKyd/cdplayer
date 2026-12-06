@@ -233,7 +233,10 @@ describe("CDPlayer", () => {
       expect(gain.gain.events.at(-1)).toMatchObject({ type: "ramp", value: 0, time: 0.1 });
       expect(context.state).toBe("running");
 
+      // The 100 ms fade, then 10 ms (the fake's latency) for it to drain to the speakers.
       await vi.advanceTimersByTimeAsync(100);
+      expect(context.state).toBe("running");
+      await vi.advanceTimersByTimeAsync(10);
       await pausing;
       expect(context.state).toBe("suspended");
 
@@ -253,7 +256,8 @@ describe("CDPlayer", () => {
 
       const pausing = player.pause();
       await player.resume();
-      await vi.advanceTimersByTimeAsync(100);
+      // The fade, plus the fake's 10 ms latency to drain.
+      await vi.advanceTimersByTimeAsync(110);
       await pausing;
 
       expect(context.state).toBe("running");

@@ -5,6 +5,8 @@ export class FakeSource {
   /** Seconds into the buffer that playback starts from. */
   offset = 0;
   stopped = false;
+  /** Context time `stop()` was given (0 is at once). */
+  stoppedAt: number | null = null;
   onended: (() => void) | null = null;
 
   connect() {}
@@ -13,8 +15,9 @@ export class FakeSource {
     this.startedAt = when;
     this.offset = offset;
   }
-  stop() {
+  stop(when = 0) {
     this.stopped = true;
+    this.stoppedAt = when;
   }
   finish() {
     this.onended?.();

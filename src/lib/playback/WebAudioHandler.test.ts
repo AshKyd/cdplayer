@@ -347,6 +347,165 @@ describe("WebAudioHandler", () => {
     });
   });
 
+  describe("cutting audio that is playing", () => {
+    const fadeGain = (context: FakeAudioContext) => context.gains[0].gain;
+
+    it("stop() fades the sound out before stopping it, then restores the gain", () => {
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.25;
+
+      handler.stop();
+
+      expect(context.sources.slice(0, 3).map(({ stoppedAt }) => stoppedAt)).toEqual([0.265, 0.265, 0.265]);
+      expect(fadeGain(context).events.slice(-2)).toEqual([
+        { type: "ramp", value: 0, time: 0.265 },
+        { type: "set", value: 1, time: 0.265 },
+      ]);
+    });
+
+    it("stop() stops at once when nothing is sounding yet", () => {
+      const { context, handler } = withThreeSeconds();
+
+      handler.stop();
+
+      expect(context.sources.every(({ stoppedAt }) => stoppedAt === 0)).toBe(true);
+    });
+
+    it("suspend() straight after stop() waits for the fade-out", async () => {
+      vi.useFakeTimers();
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.2;
+
+      handler.stop();
+      const suspending = handler.suspend();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(context.state).toBe("running");
+
+      await vi.advanceTimersByTimeAsync(10);
+      await suspending;
+      expect(context.state).toBe("suspended");
+      vi.useRealTimers();
+    });
+
+    it("suspend() also waits for the faded-out audio to drain through the output latency", async () => {
+      vi.useFakeTimers();
+      const { context, handler } = withThreeSeconds();
+      context.baseLatency = 0.03;
+      context.currentTime = 0.25;
+
+      handler.stop();
+      const suspending = handler.suspend();
+      // The 15 ms fade is over, but it hasn't reached the speakers yet.
+      await vi.advanceTimersByTimeAsync(20);
+      expect(context.state).toBe("running");
+
+      await vi.advanceTimersByTimeAsync(30);
+      await suspending;
+      expect(context.state).toBe("suspended");
+      vi.useRealTimers();
+    });
+
+    it("skipTo() fades the old audio out and the new audio in", () => {
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.25;
+
+      handler.skipTo(1.5);
+
+      // Out by 0.265 s; the new audio starts at 0.3 s and is back to full by 0.315 s.
+      expect(context.sources[0].stoppedAt).toBe(0.265);
+      expect(fadeGain(context).events.slice(-3)).toEqual([
+        { type: "ramp", value: 0, time: 0.265 },
+        { type: "set", value: 0, time: 0.3 },
+        { type: "ramp", value: 1, time: 0.315 },
+      ]);
+    });
+
+    it("a second stop() during the fade-out doesn't bring the cut audio back", () => {
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.25;
+      handler.stop();
+
+      handler.stop();
+
+      expect(fadeGain(context).events.slice(-2)).toEqual([
+        { type: "ramp", value: 0, time: 0.265 },
+        { type: "set", value: 1, time: 0.265 },
+      ]);
+    });
+
+    it("resume() during the fade-out fades in only once the cut audio has stopped", async () => {
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.25;
+      handler.stop();
+
+      await handler.resume();
+
+      // This handler has no resume fade, so the gain returns in one step, but not before the cut ends.
+      expect(fadeGain(context).events.slice(-2)).toEqual([
+        { type: "ramp", value: 0, time: 0.265 },
+        { type: "set", value: 1, time: 0.265 },
+      ]);
+    });
+
+    it("fades in after an underrun, since the audio picks up mid-waveform", () => {
+      const { context, handler } = setup();
+      handler.appendSegment(silence(1));
+      context.sources[0].finish();
+      context.currentTime = 1.5;
+
+      handler.appendSegment(silence(1));
+
+      expect(fadeGain(context).events.slice(-2)).toEqual([
+        { type: "set", value: 0, time: 1.55 },
+        { type: "ramp", value: 1, time: 1.565 },
+      ]);
+    });
+
+    it("holds the output silent while suspended, so audio appended before the suspend lands isn't heard", async () => {
+      const { context, handler } = setup();
+      handler.appendSegment(silence(1));
+      await handler.suspend();
+
+      expect(fadeGain(context).value).toBe(0);
+    });
+
+    it("starts the context silent when a pause was requested before it existed", async () => {
+      const { context, handler } = setup();
+      await handler.suspend();
+
+      handler.appendSegment(silence(1));
+
+      expect(fadeGain(context).value).toBe(0);
+    });
+
+    it("silences an interruption and fades back in when the system runs the audio again", () => {
+      const { context, handler } = setup();
+      handler.appendSegment(silence(1));
+      context.resumeShouldFail = true;
+
+      context.setState("suspended");
+      expect(fadeGain(context).value).toBe(0);
+
+      context.setState("running");
+      expect(fadeGain(context).events.slice(-2)).toEqual([
+        { type: "set", value: 0, time: 0 },
+        { type: "ramp", value: 1, time: 0.015 },
+      ]);
+    });
+
+    it("skipTo() while paused leaves the fade-in to resume()", async () => {
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.2;
+      await handler.suspend();
+      const eventCount = fadeGain(context).events.length;
+
+      handler.skipTo(1.5);
+
+      expect(context.sources[0].stoppedAt).toBe(0);
+      expect(fadeGain(context).events).toHaveLength(eventCount);
+    });
+  });
+
   describe("queued audio", () => {
     it("is true while segments are scheduled and calls onEnded when the last finishes", () => {
       const { context, handler } = setup();
