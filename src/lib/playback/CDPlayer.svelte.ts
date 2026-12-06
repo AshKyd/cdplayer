@@ -1,5 +1,6 @@
 import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
+import { CHUNK_READ_TIMEOUT_MS } from "$lib/drive/driveTimings";
 import { cdTrackBaseUrl } from "$lib/disc/cdTrackUrl";
 import { DiscWatcher } from "$lib/disc/DiscWatcher.svelte";
 import { tocFingerprint } from "$lib/disc/tocFingerprint";
@@ -54,8 +55,8 @@ interface Options {
   /** Keeps the queue and position between runs; defaults to `localStorage`, shared with `FilePlayer`. Tests pass `memoryResumeStore()`. */
   resumeStore?: ResumeStore;
   /**
-   * Longest one chunk read may take before playback stops with an error. Above Rust's 45 s reader watchdog, so
-   * Rust's own error usually arrives first; this catches a request Rust never answers at all.
+   * Longest one chunk read may take before playback stops with an error. Above Rust's reader watchdog
+   * (`CHUNK_READ_TIMEOUT_MS`), so Rust's own error usually arrives first; this catches a request Rust never answers.
    */
   chunkTimeoutMs?: number;
   /** Longest the metadata lookup may take; past it the disc plays with "Track N" titles. */
@@ -192,7 +193,7 @@ export class CDPlayer {
     onBeforePlay = () => {},
     onDiscChange = () => {},
     resumeStore = localStorageResumeStore(),
-    chunkTimeoutMs = 60_000,
+    chunkTimeoutMs = CHUNK_READ_TIMEOUT_MS,
     metadataTimeoutMs = 60_000,
     cdTextTimeoutMs = 20_000,
   }: Options = {}) {

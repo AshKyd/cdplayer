@@ -1,0 +1,5 @@
+{
+  "scsiCommandMs": 10000,
+  "cdReadBudgetMs": 20000,
+  "cdReaderWatchdogMs": 45000
+}

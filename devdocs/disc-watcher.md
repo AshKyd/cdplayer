@@ -15,7 +15,7 @@ Finds out which disc is in the drive by asking for its TOC at an interval, and r
   - `isBusy`: true while the drive is in use. `CDPlayer` passes true while loading, playing or buffering, or while a chunk read is under way. Paused is not busy, so an eject is noticed.
   - `intervalMs`: time between checks. Default 3000.
   - `readingDelayMs`: how long a check must run before `reading` turns on. Default 400.
-  - `tocTimeoutMs`: longest a check may take. Default 50,000 (above Rust's 45 s reader watchdog). Past it the check counts as no disc, with `error` set to `DRIVE_NOT_RESPONDING` ("the drive is not responding"), and the next check tries again. So a stuck drive can't stop disc detection for good.
+  - `tocTimeoutMs`: longest a check may take. Default `TOC_CHECK_TIMEOUT_MS`, 50,000 (5 s above Rust's 45 s reader watchdog, see [hang-protection.md](hang-protection.md)). Past it the check counts as no disc, with `error` set to `DRIVE_NOT_RESPONDING` ("the drive is not responding"), and the next check tries again. So a stuck drive can't stop disc detection for good.
   - `onChange(toc | null)`: called when the disc changes. `CDPlayer` tears down playback and sends `discInserted` or `discRemoved` ([player-lifecycle.md](player-lifecycle.md)).
 - State: `toc`, `error` (why there is no disc, or empty), `checking` (a check is running), `reading` (a check has run longer than `readingDelayMs`). An empty drive answers fast, so `reading` stays false for it; a disc spinning up is slow enough to set it. The UI uses `reading` so the spinner does not flash on every poll.
 - `start()`: checks now, then every `intervalMs`. `stop()`.

@@ -17,8 +17,6 @@ use windows_sys::Win32::{
     System::IO::DeviceIoControl,
 };
 
-const TIMEOUT_SECONDS: u32 = 10;
-
 /// The pass-through request with room for the drive's sense data straight after it.
 #[repr(C)]
 struct PassThroughWithSense {
@@ -42,7 +40,8 @@ impl mmc::Scsi for Drive {
         wrapper.request.Length = size_of::<SCSI_PASS_THROUGH_DIRECT>() as u16;
         wrapper.request.CdbLength = cdb.len() as u8;
         wrapper.request.DataIn = direction as u8;
-        wrapper.request.TimeOutValue = TIMEOUT_SECONDS;
+        // Whole seconds, at least 1.
+        wrapper.request.TimeOutValue = crate::timings::DRIVE_TIMINGS.scsi_command_ms.div_ceil(1000).max(1);
         wrapper.request.DataTransferLength = length as u32;
         wrapper.request.DataBuffer = data;
         wrapper.request.SenseInfoLength = wrapper.sense.len() as u8;

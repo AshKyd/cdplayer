@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
+import { TOC_CHECK_TIMEOUT_MS } from "$lib/drive/driveTimings";
 import { tocFingerprint } from "./tocFingerprint";
 import type { Toc } from "./types";
 
@@ -20,7 +21,8 @@ interface Options {
   readingDelayMs?: number;
   /**
    * Longest a check may take. Past it the drive counts as empty and the next check tries again, so a stuck
-   * drive can't stop disc detection for good. Above Rust's 45 s reader watchdog, so its error usually arrives first.
+   * drive can't stop disc detection for good. Above Rust's reader watchdog (`TOC_CHECK_TIMEOUT_MS`), so its error
+   * usually arrives first.
    */
   tocTimeoutMs?: number;
   /** Called when the disc changes, including the first check and a disc being removed (`null`). */
@@ -59,7 +61,7 @@ export class DiscWatcher {
     isBusy = () => false,
     intervalMs = 3000,
     readingDelayMs = 400,
-    tocTimeoutMs = 50_000,
+    tocTimeoutMs = TOC_CHECK_TIMEOUT_MS,
     onChange = () => {},
   }: Options = {}) {
     this.#loadToc = loadToc;

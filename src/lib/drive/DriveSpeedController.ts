@@ -7,6 +7,7 @@ import {
   type DriveSpeedCommands,
   type OpticalMedia,
 } from "./driveSpeed";
+import { SPEED_CALL_TIMEOUT_MS } from "./driveTimings";
 
 interface Options {
   /** The drive, as `OpticalVolume.device` gives it. */
@@ -78,7 +79,7 @@ export class DriveSpeedController {
 
   #commandTimeoutMs: number;
 
-  constructor({ device, commands, commandTimeoutMs = 15_000 }: Options) {
+  constructor({ device, commands, commandTimeoutMs = SPEED_CALL_TIMEOUT_MS }: Options) {
     this.#commandTimeoutMs = commandTimeoutMs;
     this.#device = device;
     this.#commands = commands;

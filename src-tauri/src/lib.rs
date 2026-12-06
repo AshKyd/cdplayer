@@ -4,6 +4,7 @@ mod disc;
 mod files;
 mod panic_guard;
 mod protocol;
+mod timings;
 mod volumes;
 
 use commands::DiscState;

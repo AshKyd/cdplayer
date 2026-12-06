@@ -12,7 +12,6 @@ const SG_DXFER_NONE: i32 = -1;
 const SG_DXFER_TO_DEV: i32 = -2;
 const SG_DXFER_FROM_DEV: i32 = -3;
 const SG_INFO_CHECK: u32 = 0x1;
-const TIMEOUT_MS: u32 = 10_000;
 
 /// `sg_io_hdr_t` from `<scsi/sg.h>`.
 #[repr(C)]
@@ -62,7 +61,7 @@ impl mmc::Scsi for Drive {
             dxferp: data,
             cmdp: cdb.as_ptr(),
             sbp: sense.as_mut_ptr(),
-            timeout: TIMEOUT_MS,
+            timeout: crate::timings::DRIVE_TIMINGS.scsi_command_ms,
             flags: 0,
             pack_id: 0,
             usr_ptr: std::ptr::null_mut(),

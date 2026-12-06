@@ -41,10 +41,12 @@ pub struct ReaderTimings {
 
 impl Default for ReaderTimings {
     fn default() -> Self {
+        // The budget and watchdog are shared with JS, which waits longer (see `timings`).
+        let timings = &crate::timings::DRIVE_TIMINGS;
         Self {
             idle_close: Duration::from_secs(1),
-            read_budget: Duration::from_secs(20),
-            watchdog: Duration::from_secs(45),
+            read_budget: timings.cd_read_budget(),
+            watchdog: timings.cd_reader_watchdog(),
         }
     }
 }
