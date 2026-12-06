@@ -24,6 +24,9 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `volume`: the user's volume, 0 to 1 (default 1), clamped. It drives a second `GainNode` after the analyser, so fades never overwrite it and the visualiser sees the music at full size. The gain is the volume squared (`volumeToGain()`), so the slider's travel sounds even. A change glides over 50 ms to avoid crackle. It can be set before the context exists. It is written to the debug log once it has stayed put for a second.
 - `stop()`: stops and drops all sources, clears a requested pause and resets the clock. Audio that is sounding fades out first (see Behaviour).
 - `readWaveform(target)`: fills `target` with output samples (bytes, 128 = silence) from an `AnalyserNode` placed after the gain (`WAVEFORM_SAMPLES` = 2048), delayed by `latencySeconds` so a visualiser matches what is heard (Bluetooth can be 150 to 300 ms late). Silence until that much time has passed. Returns `false` before the first segment. Frozen while suspended. `stop()` and `skipTo()` clear the stored snapshots.
+- `outputSnapshot()`: the output's state now, for the debug log: context `state` (`none` before it exists), fade `gain`, `sampleRate`, `latencyMs` (`output` and `base` as reported, `null` when missing, and which one is `used`), and `leadSeconds`.
+- `lastCut`: what the last `stop()` or `skipTo()` cut: `wasSounding` (faded out) or not (stopped at once), `segments`, `fadeMs`.
+- `suspend()` resolves a `SuspendReport`: `suspended` (false when a `resume()` or `stop()` overtook it), `fadeMs` and `drainMs` (the fade and output latency it waited for), `waitedMs` (wall clock), `gainAtSuspend` (the fade gain just before it was held at 0) and `settleMs` (how long `AudioContext.suspend()` took).
 - `onEnded`: callback set by the owner. Called when no scheduled source is left. The handler is shared by `CDPlayer` and `FilePlayer`; whichever starts a run sets these callbacks.
 - `onInterruption(interrupted)`: callback set by the owner. `true` when the system stops the audio without being asked, `false` when it runs again.
 
@@ -46,6 +49,7 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `dropAfter()` doesn't fade: it only stops audio that hasn't started.
 - A requested pause is remembered. `suspend()` before the first segment works: the context is created already suspended. `resume()` and `stop()` clear it. A context made outside a user gesture can start suspended, so a new context is also told to resume unless a pause was requested.
 - Interruptions come from the context's `statechange` event. A state other than `running` that was not requested (`suspended`, or WebKit's `interrupted`) is an interruption: the handler reports it once, then calls `context.resume()`. If that works the state returns to `running` and it reports recovery. If the webview refuses (it needs a user gesture), the owner's `resume()` from a click does it.
+- Debug log (`[web-audio]`): "Audio output created" with an `outputSnapshot()`; every context state change, at debug when the handler asked for it and at info ("changed by the system") when it didn't. The players log everything else, using the reports above.
 - `playedSeconds` subtracts `latencySeconds` from the context clock, because audio scheduled at time `t` reaches the speakers at `t + latency`. It is read on every call, so a change of output device is picked up. `leadSeconds` does not, since it is about buffering, not what is heard.
 
 ## Limits

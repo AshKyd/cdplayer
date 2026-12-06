@@ -8,7 +8,9 @@ import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
 import type { Problem } from "$lib/notifications/notifications.svelte";
 import { LEAD_CHECK_INTERVAL_MS, PREBUFFER_SECONDS, TARGET_LEAD_SECONDS } from "./buffering";
 import { currentSpanIndex, type TrackSpan } from "./chunks";
+import { formatClock } from "./format";
 import { RESTART_THRESHOLD_SECONDS } from "./navigation";
+import { measureOpening } from "./pcm";
 import { localStorageResumeStore, resumeFileFor, type ResumeStore } from "./resumePoint";
 import { SAMPLE_RATE, WebAudioHandler } from "./WebAudioHandler";
 
@@ -52,7 +54,14 @@ interface Options {
   tagsTimeoutMs?: number;
 }
 
+/**
+ * Includes the playback story (`devdocs/debug-log.md`): one info line per step the player takes, in plain words,
+ * with the details of that step attached. Files are named by their place in the playlist, not their path.
+ */
 const log = createLogger("file-player");
+
+/** Milliseconds since `startedAt` (a `performance.now()` reading), rounded for the log. */
+const msSince = (startedAt: number) => Math.round(performance.now() - startedAt);
 
 /** Longest the metadata cache may take to answer before the tags are read from the files instead. */
 const METADATA_CACHE_TIMEOUT_MS = 3000;
@@ -146,6 +155,8 @@ export class FilePlayer {
    * so a half-read disc is never cached as if its files had no tags.
    */
   #hasDiscMetadata = false;
+  /** `performance.now()` when the current run started (or last moved its decoder), so the log can say how long the first audio took. */
+  #runStartedAt = 0;
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -211,9 +222,10 @@ export class FilePlayer {
   /** Starts playing at `firstNewIndex` if idle (and `play`), or has a running decode loop pick up the added files. */
   #playAdded(firstNewIndex: number, { play }: { play: boolean }): void {
     if (this.status === "idle") {
-      if (play) void this.#start(firstNewIndex, 0);
+      if (play) void this.#start(firstNewIndex, 0, `Play added files from file ${firstNewIndex + 1}`);
       return;
     }
+    this.#tell("Added files to the playlist", { from: firstNewIndex + 1, to: this.tracks.length });
     if (!this.#fetching) void this.#pump(this.#runId, 0);
   }
 
@@ -250,7 +262,7 @@ export class FilePlayer {
    * dropped, and the same disc put back should carry on.
    */
   clear(): void {
-    this.#stopKeepingResumePoint();
+    this.#stopKeepingResumePoint("Playlist cleared: stopped");
     this.tracks = [];
     this.#discKey = null;
     this.#hasDiscMetadata = false;
@@ -270,23 +282,23 @@ export class FilePlayer {
     const resume = resumeFileFor({ point: this.#resumeStore.load(), discKey, trackCount: this.tracks.length });
     if (!resume) {
       this.#resumeStore.clear();
-      if (autoplay) void this.#start(0, 0);
+      if (autoplay) void this.#start(0, 0, "Autoplay the disc");
       return;
     }
-    void this.#start(resume.index, resume.positionSeconds);
+    void this.#start(resume.index, resume.positionSeconds, "Carry on from the saved point");
     if (!autoplay) void this.pause();
   }
 
   /** Plays the playlist from `track` on. */
   playFrom(track: FileTrack): Promise<void> {
     const index = this.tracks.findIndex(({ id }) => id === track.id);
-    return index === -1 ? Promise.resolve() : this.#start(index, 0);
+    return index === -1 ? Promise.resolve() : this.#start(index, 0, `Play from file ${index + 1}`);
   }
 
   /** The play/pause button: pauses or resumes if audio is active, otherwise plays the playlist from the start. */
   playPause(): Promise<void> {
     if (this.isActive) return this.togglePause();
-    return this.tracks.length > 0 ? this.#start(0, 0) : Promise.resolve();
+    return this.tracks.length > 0 ? this.#start(0, 0, "Play the playlist from the top") : Promise.resolve();
   }
 
   /** The previous button: restarts the file if it has been playing a while, otherwise plays the one before it. */
@@ -294,7 +306,7 @@ export class FilePlayer {
     const index = this.currentIndex;
     if (index === null) return Promise.resolve();
     if (this.positionSeconds > RESTART_THRESHOLD_SECONDS || index === 0) return this.seek(0);
-    return this.#start(index - 1, 0);
+    return this.#start(index - 1, 0, `Previous file (${index})`);
   }
 
   /**
@@ -305,14 +317,22 @@ export class FilePlayer {
     const index = this.currentIndex;
     if (index === null) return Promise.resolve();
     const nextIndex = index + 1;
-    if (!this.tracks[nextIndex]) return Promise.resolve(this.stop());
+    if (!this.tracks[nextIndex]) return Promise.resolve(this.#stop("Next with nothing after: stopped"));
 
     const nextSpan = this.#spans.find(({ trackNumber }) => trackNumber === nextIndex);
-    if (!nextSpan || !this.#handler.skipTo(nextSpan.startSeconds)) return this.#start(nextIndex, 0);
+    if (!nextSpan || !this.#handler.skipTo(nextSpan.startSeconds)) {
+      return this.#start(nextIndex, 0, `Next file (${nextIndex + 1}), not buffered: restarting`);
+    }
 
+    const from = this.#where();
     this.currentIndex = nextIndex;
     this.positionSeconds = nextSpan.offsetSeconds;
     this.#saveResumePoint();
+    this.#tell(`Next file (${nextIndex + 1}), already buffered`, {
+      from,
+      cut: this.#handler.lastCut,
+      output: this.#handler.outputSnapshot(),
+    });
     return Promise.resolve();
   }
 
@@ -330,8 +350,14 @@ export class FilePlayer {
       const timelineSeconds = span.startSeconds + seconds - span.offsetSeconds;
       const bufferedEnd = this.#spans[spanIndex + 1]?.startSeconds ?? this.#scheduledSeconds;
       if (timelineSeconds < bufferedEnd && this.#handler.skipTo(timelineSeconds)) {
+        const from = this.#where();
         this.positionSeconds = seconds;
         this.#saveResumePoint();
+        this.#tell(`Seek to ${formatClock(seconds)}, already buffered`, {
+          from,
+          cut: this.#handler.lastCut,
+          output: this.#handler.outputSnapshot(),
+        });
         return Promise.resolve();
       }
     }
@@ -343,7 +369,7 @@ export class FilePlayer {
     }
 
     const wasPaused = this.status === "paused";
-    const restarted = this.#start(index, seconds);
+    const restarted = this.#start(index, seconds, `Seek to ${formatClock(seconds)}, not buffered: reopening the file`);
     if (wasPaused) void this.pause();
     return restarted;
   }
@@ -353,7 +379,14 @@ export class FilePlayer {
    * prebuffer. The loop applies it once its current `read()` has returned, since a decoder can't be moved mid-read.
    */
   #seekInPlace(seconds: number): void {
+    const from = this.#where();
     this.#handler.stop();
+    this.#runStartedAt = performance.now();
+    this.#tell(`Seek to ${formatClock(seconds)}, not buffered: moving the open file`, {
+      from,
+      cut: this.#handler.lastCut,
+      output: this.#handler.outputSnapshot(),
+    });
     this.#spans = [];
     this.#scheduledSeconds = 0;
     this.#startedPlaying = false;
@@ -363,20 +396,28 @@ export class FilePlayer {
     this.#saveResumePoint();
     // A pause is kept; otherwise it is loading again until the prebuffer is full.
     if (this.status !== "paused") this.status = "loading";
-    void this.#handler.suspend();
+    this.#holdWhileBuffering();
   }
 
   /** Stops playback. The playlist stays, and an MP3 disc will start from the top next time. */
   stop(): void {
-    if (!this.#stopKeepingResumePoint()) return;
+    this.#stop("Stopped");
+  }
+
+  /** `stop()`, with what the debug log says about it. */
+  #stop(reason: string): void {
+    if (!this.#stopKeepingResumePoint(reason)) return;
     this.#forgetResumePoint();
   }
 
   /** Stops playback but keeps the resume point. Returns whether anything was playing. */
-  #stopKeepingResumePoint(): boolean {
+  #stopKeepingResumePoint(reason: string): boolean {
     if (!this.isActive) return false;
+    const run = this.#runId;
+    const where = this.#where();
     this.#teardownPlayback();
     this.status = "idle";
+    this.#tell(reason, { ...where, cut: this.#handler.lastCut }, run);
     return true;
   }
 
@@ -396,7 +437,10 @@ export class FilePlayer {
     if (this.status !== "loading" && this.status !== "playing" && this.status !== "buffering") return;
     this.status = "paused";
     this.#saveResumePoint();
-    await this.#handler.suspend();
+    const run = this.#runId;
+    const where = this.#where();
+    const suspend = await this.#handler.suspend();
+    this.#tell(`Paused at ${where.at}`, { ...where, suspend }, run);
   }
 
   /* ── Metadata cache ─────────────────────────────────────────────────────────────────────────── */
@@ -479,10 +523,15 @@ export class FilePlayer {
     // Still prebuffering: the handler stays held until enough is buffered.
     if (this.#prebuffering) {
       this.status = "loading";
+      this.#tell("Resumed while still buffering", { ...this.#where(), leadSeconds: this.#handler.outputSnapshot().leadSeconds });
       this.#openGateIfReady();
       return;
     }
+    const run = this.#runId;
+    const before = this.#handler.outputSnapshot();
+    const resumeStartedAt = performance.now();
     const isRunning = await this.#handler.resume();
+    this.#tell("Resumed", { ...this.#where(), before, resumed: isRunning, resumeMs: msSince(resumeStartedAt) }, run);
     // Something else (a new run, a stop) took over while waiting for the output.
     if (this.status !== "paused") return;
     // The output didn't start: stay paused with the "interrupted" notice. If the output comes back by
@@ -507,10 +556,12 @@ export class FilePlayer {
     this.#handler.onEnded = () => {
       if (!this.#fetching) {
         const isLastFile = this.currentIndex === this.tracks.length - 1;
-        return isLastFile ? this.stop() : void this.#stopKeepingResumePoint();
+        if (isLastFile) return this.#stop("Reached the end of the playlist");
+        return void this.#stopKeepingResumePoint("Stopped: the audio ran out before the last file (disc ejected?)");
       }
       if (this.status !== "playing") return;
       this.status = "buffering";
+      this.#tell("Ran out of audio, buffering", { ...this.#where(), output: this.#handler.outputSnapshot() });
     };
     this.#handler.onInterruption = (interrupted) => this.#handleInterruption(interrupted);
   }
@@ -550,18 +601,62 @@ export class FilePlayer {
     if (!isEnoughBuffered && this.#fetching) return;
 
     this.#prebuffering = false;
-    void this.#handler.resume();
+    // What the output looked like as the sound was let out: it should be suspended at gain 0, so the fade-in starts from silence.
+    const run = this.#runId;
+    const leadSeconds = Number(this.#handler.leadSeconds.toFixed(2));
+    const before = this.#handler.outputSnapshot();
+    const resumeStartedAt = performance.now();
+    void this.#handler.resume().then((resumed) =>
+      this.#tell(
+        "Buffered enough: playing",
+        {
+          leadSeconds,
+          sinceStartMs: msSince(this.#runStartedAt),
+          before,
+          resumed,
+          resumeMs: msSince(resumeStartedAt),
+        },
+        run,
+      ),
+    );
     this.#markPlaying();
   }
 
   #markPlaying(): void {
     this.#startedPlaying = true;
+    if (this.status === "buffering") {
+      this.#tell("Audio flowing again", { ...this.#where(), leadSeconds: this.#handler.outputSnapshot().leadSeconds });
+    }
     if (this.status === "loading" || this.status === "buffering") this.status = "playing";
+  }
+
+  /** Holds the audio silent until the prebuffer is full, and logs how the hold went. */
+  #holdWhileBuffering(): void {
+    const run = this.#runId;
+    void this.#handler
+      .suspend()
+      .then((suspend) => this.#tell("Holding the audio silent while buffering", { suspend }, run));
+  }
+
+  /* ── Debug log ──────────────────────────────────────────────────────────────────────────────── */
+
+  /** Writes one step of the playback story, tagged with its run so the lines of one run can be followed. */
+  #tell(message: string, details: Record<string, unknown> = {}, run = this.#runId): void {
+    log.info(message, { run, ...details });
+  }
+
+  /** Where playback is, for the log: the file's place in the playlist (from 1) and the position, as `m:ss`. */
+  #where(): { file: number | null; at: string } {
+    return { file: this.currentIndex === null ? null : this.currentIndex + 1, at: formatClock(this.positionSeconds) };
   }
 
   /** Pauses (and later resumes) when the system stops and restarts the audio, without touching a user's own pause. */
   #handleInterruption(interrupted: boolean): void {
     this.interrupted = interrupted;
+    this.#tell(interrupted ? "The system stopped the audio" : "The system started the audio again", {
+      ...this.#where(),
+      status: this.status,
+    });
 
     if (interrupted) {
       if (this.status !== "playing" && this.status !== "buffering") return;
@@ -573,14 +668,24 @@ export class FilePlayer {
     this.#pausedByInterruption = false;
   }
 
-  /** Plays the playlist from file `index`, starting it `timeSeconds` in. */
-  #start(index: number, timeSeconds: number): Promise<void> {
+  /** Plays the playlist from file `index`, starting it `timeSeconds` in. `reason` opens the run in the debug log. */
+  #start(index: number, timeSeconds: number, reason: string): Promise<void> {
     if (!this.tracks[index]) return Promise.resolve();
 
+    const wasPlaying = this.currentIndex === null ? null : this.#where();
     this.#onBeforePlay();
     this.#claimHandler();
     this.#teardownPlayback();
     const runId = this.#runId;
+    this.#runStartedAt = performance.now();
+    this.#tell(reason, {
+      file: index + 1,
+      of: this.tracks.length,
+      from: formatClock(timeSeconds),
+      wasPlaying,
+      cut: this.#handler.lastCut,
+      output: this.#handler.outputSnapshot(),
+    });
     this.currentIndex = index;
     this.#fetchIndex = index;
     this.positionSeconds = timeSeconds;
@@ -588,7 +693,7 @@ export class FilePlayer {
     this.status = "loading";
     // Hold the audio silent until the prebuffer is full.
     this.#prebuffering = true;
-    void this.#handler.suspend();
+    this.#holdWhileBuffering();
     this.#trackPosition(runId);
     return this.#pump(runId, timeSeconds);
   }
@@ -619,7 +724,7 @@ export class FilePlayer {
 
     this.#fetching = false;
     // Nothing could be decoded at all (every file failed): there is nothing to wait for.
-    if (!this.#handler.hasQueuedAudio) return void this.#stopKeepingResumePoint();
+    if (!this.#handler.hasQueuedAudio) return void this.#stopKeepingResumePoint("Stopped: no file could be decoded");
     this.#openGateIfReady();
   }
 
@@ -707,6 +812,8 @@ export class FilePlayer {
 
         // Record where this file starts on the timeline before its first buffer is scheduled.
         if (isFirstBuffer) {
+          // No spans yet: this is the run's first audio (or the first after an in-place seek).
+          if (this.#spans.length === 0) this.#tellFirstAudio(index, offsetSeconds, buffer);
           this.#spans.push({ trackNumber: index, startSeconds: this.#scheduledSeconds, offsetSeconds });
           isFirstBuffer = false;
         }
@@ -724,6 +831,20 @@ export class FilePlayer {
     }
   }
 
+  /**
+   * Logs the run's first decoded audio, with how loud its opening is and its largest jump between samples. A
+   * scratch in the decoded data shows up there; one made by the audio output doesn't. Once per run.
+   */
+  #tellFirstAudio(index: number, offsetSeconds: number, buffer: AudioBuffer): void {
+    const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel));
+    this.#tell("First audio decoded", {
+      file: index + 1,
+      from: formatClock(offsetSeconds),
+      sinceStartMs: msSince(this.#runStartedAt),
+      opening: measureOpening({ channels, sampleRate: buffer.sampleRate }),
+    });
+  }
+
   /** Updates the current file and `positionSeconds` each frame for the life of this run. */
   #trackPosition(runId: number): void {
     const tick = () => {
@@ -738,6 +859,11 @@ export class FilePlayer {
     const timelineSeconds = this.#handler.playedSeconds;
     const span = this.#spans[currentSpanIndex(this.#spans, timelineSeconds)];
     if (!span) return;
+    if (span.trackNumber !== this.currentIndex) {
+      this.#tell(`Now playing file ${span.trackNumber + 1}`, {
+        previous: this.currentIndex === null ? null : this.currentIndex + 1,
+      });
+    }
     this.currentIndex = span.trackNumber;
     // A skip lands within a frame of a file start; don't show a position before the file's own start.
     this.positionSeconds = Math.max(span.offsetSeconds, timelineSeconds - span.startSeconds + span.offsetSeconds);

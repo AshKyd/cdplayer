@@ -16,6 +16,12 @@ const file = (name: string) => `/music/${name}`;
 /** Bytes per second of every fake file: a 320 kbps MP3. */
 const FILE_BYTES_PER_SECOND = 40_000;
 
+/** A stand-in for a decoded stereo `AudioBuffer` of silence. */
+const silentBuffer = (seconds: number) => {
+  const length = seconds * 44100;
+  return { length, sampleRate: 44100, numberOfChannels: 2, getChannelData: () => new Float32Array(length) } as unknown as AudioBuffer;
+};
+
 /** A decoder that hands out `PIECES_PER_FILE` pieces of silence. */
 const fakeDecoder = (pieces: number): FileDecoder & { closed: boolean; seekedTo: number | null } => {
   let remaining = pieces;
@@ -24,8 +30,7 @@ const fakeDecoder = (pieces: number): FileDecoder & { closed: boolean; seekedTo:
     sizeBytes: PIECE_SECONDS * pieces * FILE_BYTES_PER_SECOND,
     closed: false,
     seekedTo: null as number | null,
-    read: async () =>
-      remaining-- > 0 ? ({ length: PIECE_SECONDS * 44100, sampleRate: 44100 } as AudioBuffer) : null,
+    read: async () => (remaining-- > 0 ? silentBuffer(PIECE_SECONDS) : null),
     seek: (seconds: number) => {
       decoder.seekedTo = seconds;
     },

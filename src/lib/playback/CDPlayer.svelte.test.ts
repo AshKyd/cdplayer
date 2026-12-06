@@ -220,6 +220,58 @@ describe("CDPlayer", () => {
     });
   });
 
+  describe("debug log story", () => {
+    /** The `[cd-player]` lines written since `spy` was made, parsed. */
+    const storyLines = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith("[cd-player] "))
+        .map((line) => JSON.parse(line.slice("[cd-player] ".length)) as Record<string, unknown> & { message: string });
+
+    it("tells a track change as a story, with the cut and the output state attached", async () => {
+      const { player, context, deliverChunk } = current;
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+      void player.play(track);
+      await deliverChunk();
+      expect(storyLines(info).map(({ message }) => message)).toEqual([
+        "Play track 1",
+        "Holding the audio silent while buffering",
+        "First audio read from the disc",
+        "Buffered enough: playing",
+      ]);
+
+      info.mockClear();
+      context.currentTime = 0.5;
+      void player.play(shortTrack(2));
+      const [start] = storyLines(info);
+      expect(start).toMatchObject({
+        message: "Play track 2",
+        wasPlaying: { track: 1 },
+        cut: { wasSounding: true, fadeMs: 15 },
+        output: { latencyMs: { used: "base" } },
+      });
+      expect(start.run).toBeGreaterThan(0);
+      info.mockRestore();
+    });
+
+    it("tells a skip into buffered audio", async () => {
+      const { player, context, deliverChunk } = current;
+      void player.playQueue([shortTrack(2), shortTrack(3)]);
+      await deliverChunk();
+      await deliverChunk();
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+      context.currentTime = 0.2;
+      await player.next();
+
+      expect(storyLines(info)).toEqual([
+        expect.objectContaining({ message: "Next track (3), already buffered", cut: expect.objectContaining({ wasSounding: true }) }),
+      ]);
+      info.mockRestore();
+    });
+  });
+
   describe("fading", () => {
     it("fades out before suspending, and in on resume", async () => {
       const parts = setup({ fadeSeconds: 0.1 });

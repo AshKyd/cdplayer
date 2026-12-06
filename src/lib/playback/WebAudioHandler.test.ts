@@ -506,6 +506,65 @@ describe("WebAudioHandler", () => {
     });
   });
 
+  describe("reports for the debug log", () => {
+    it("outputSnapshot() says which latency figure is used", () => {
+      const { context, handler } = setup();
+      expect(handler.outputSnapshot().state).toBe("none");
+
+      handler.appendSegment(silence(1));
+      expect(handler.outputSnapshot()).toMatchObject({
+        state: "running",
+        gain: 1,
+        sampleRate: 44100,
+        latencyMs: { output: null, base: 10, used: "base" },
+        leadSeconds: 1.05,
+      });
+
+      context.outputLatency = 0.12;
+      expect(handler.outputSnapshot().latencyMs).toEqual({ output: 120, base: 10, used: "output" });
+    });
+
+    it("lastCut says whether stop() faded sounding audio or stopped it at once", () => {
+      const { context, handler } = withThreeSeconds();
+      handler.stop();
+      expect(handler.lastCut).toEqual({ wasSounding: false, segments: 3, fadeMs: 0 });
+
+      handler.appendSegment(silence(1));
+      context.currentTime = 0.5;
+      handler.stop();
+      expect(handler.lastCut).toEqual({ wasSounding: true, segments: 1, fadeMs: 15 });
+    });
+
+    it("suspend() reports the fade, the drain and the gain it suspended at", async () => {
+      vi.useFakeTimers();
+      const { context, handler } = withThreeSeconds();
+      context.baseLatency = 0.02;
+      context.currentTime = 0.5;
+      handler.stop();
+
+      const suspending = handler.suspend();
+      await vi.advanceTimersByTimeAsync(40);
+
+      expect(await suspending).toMatchObject({ suspended: true, fadeMs: 15, drainMs: 20 });
+      vi.useRealTimers();
+    });
+
+    it("suspend() reports that it didn't suspend when a resume came during the wait", async () => {
+      vi.useFakeTimers();
+      const { context, handler } = withThreeSeconds();
+      context.currentTime = 0.5;
+      handler.stop();
+
+      const suspending = handler.suspend();
+      void handler.resume();
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(await suspending).toMatchObject({ suspended: false });
+      expect(context.state).toBe("running");
+      vi.useRealTimers();
+    });
+  });
+
   describe("queued audio", () => {
     it("is true while segments are scheduled and calls onEnded when the last finishes", () => {
       const { context, handler } = setup();

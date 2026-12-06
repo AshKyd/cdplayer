@@ -56,6 +56,56 @@ interface Segment {
   startFrame: number;
 }
 
+// ---- Reports for the debug log ----
+// The players attach these to their own log lines, so each step of playback is one line with its details.
+
+/** Where the output latency figure came from: the real `outputLatency`, the `baseLatency` fallback, or neither. */
+export type LatencySource = "output" | "base" | "none";
+
+/** The output's state at a moment, for the debug log (`outputSnapshot()`). */
+export interface OutputSnapshot {
+  /** The context's state, or `none` before the first segment made it. */
+  state: AudioContextState | "none";
+  /** The fade gain (0 to 1), not the user's volume. */
+  gain: number;
+  sampleRate: number;
+  /** Both latency figures as reported (`null` when missing), and which one `latencySeconds` uses. */
+  latencyMs: { output: number | null; base: number | null; used: LatencySource };
+  leadSeconds: number;
+}
+
+/** What the last `stop()` or `skipTo()` cut (`lastCut`). */
+export interface CutReport {
+  /** True if audio was playing, so it faded out; false if it stopped at once. */
+  wasSounding: boolean;
+  segments: number;
+  fadeMs: number;
+}
+
+/** How a `suspend()` went. */
+export interface SuspendReport {
+  /** False when a `resume()` or `stop()` came during the wait, so the context was left running. */
+  suspended: boolean;
+  /** Fade (a pause's own, or a cut's) still to run when `suspend()` was called. */
+  fadeMs: number;
+  /** Time added after the fade for it to reach the speakers (the output latency). */
+  drainMs: number;
+  /** Wall-clock time spent waiting for the fade and drain. */
+  waitedMs: number;
+  /** The fade gain just before the output was held at 0: near 0 when the fade completed. */
+  gainAtSuspend: number;
+  /** Wall-clock time `AudioContext.suspend()` took to settle. */
+  settleMs: number;
+}
+
+/** Rounds for the log, so lines stay short and readable. */
+const roundTo = (value: number, places: number) => Number(value.toFixed(places));
+const toMs = (seconds: number) => roundTo(seconds * 1000, 1);
+
+/** A latency figure if the webview gave a usable one, otherwise `null`. */
+const usableLatency = (seconds: number | undefined) =>
+  seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+
 /**
  * Schedules PCM segments back to back on a Web Audio clock. It knows nothing about where the audio
  * comes from (CD sectors, audio files), so any source can feed it.
@@ -105,6 +155,9 @@ export class WebAudioHandler {
   /** True from `suspend()` until `resume()`/`stop()`. A suspended context is only an interruption when this is false. */
   #suspendRequested = false;
   #interrupted = false;
+  #lastCut: CutReport = { wasSounding: false, segments: 0, fadeMs: 0 };
+  /** The context's state before the latest `statechange`, so the log can say what it changed from. */
+  #lastState: AudioContextState | "none" = "none";
 
   constructor({
     createContext = () => new AudioContext({ sampleRate: SAMPLE_RATE }),
@@ -134,6 +187,8 @@ export class WebAudioHandler {
     this.#analyser.connect(this.#volumeGain);
     this.#volumeGain.connect(context.destination);
     context.addEventListener("statechange", () => this.#handleStateChange(context));
+    this.#lastState = context.state;
+    log.info("Audio output created", { ...this.outputSnapshot(), pauseRequested: this.#suspendRequested });
     // Honour a pause requested before the first segment arrived; otherwise make sure it is running,
     // since a context made outside a user gesture can start suspended.
     void (this.#suspendRequested ? context.suspend() : context.resume()).catch(() => {});
@@ -142,6 +197,14 @@ export class WebAudioHandler {
 
   #handleStateChange(context: AudioContext): void {
     const { state } = context;
+    // Our own suspends and resumes are logged by the players as part of their steps, so they go in at debug; a
+    // change nobody asked for (sleep, an output device change) is part of the story.
+    const isRequested = !this.#interrupted && (state === "running" ? !this.#suspendRequested : this.#suspendRequested);
+    const details = { from: this.#lastState, to: state, ...this.outputSnapshot() };
+    if (isRequested) log.debug("Audio output state changed", details);
+    else log.info("Audio output state changed by the system", details);
+    this.#lastState = state;
+
     if (state === "running") {
       if (!this.#interrupted) return;
       this.#interrupted = false;
@@ -192,9 +255,38 @@ export class WebAudioHandler {
    * (large on Bluetooth) but not every webview has it; `baseLatency` is the fallback.
    */
   get latencySeconds(): number {
-    if (!this.#context) return 0;
-    const { outputLatency, baseLatency } = this.#context;
-    return [outputLatency, baseLatency].find((latency) => Number.isFinite(latency) && latency > 0) ?? 0;
+    return this.#latency().seconds;
+  }
+
+  #latency(): { seconds: number; source: LatencySource } {
+    const output = usableLatency(this.#context?.outputLatency);
+    if (output !== null) return { seconds: output, source: "output" };
+    const base = usableLatency(this.#context?.baseLatency);
+    if (base !== null) return { seconds: base, source: "base" };
+    return { seconds: 0, source: "none" };
+  }
+
+  /** The output's state now, for the debug log. */
+  outputSnapshot(): OutputSnapshot {
+    const context = this.#context;
+    const output = usableLatency(context?.outputLatency);
+    const base = usableLatency(context?.baseLatency);
+    return {
+      state: context?.state ?? "none",
+      gain: roundTo(this.#gain?.gain.value ?? 1, 3),
+      sampleRate: context?.sampleRate ?? SAMPLE_RATE,
+      latencyMs: {
+        output: output === null ? null : toMs(output),
+        base: base === null ? null : toMs(base),
+        used: this.#latency().source,
+      },
+      leadSeconds: roundTo(this.leadSeconds, 2),
+    };
+  }
+
+  /** What the last `stop()` or `skipTo()` cut, for the debug log. */
+  get lastCut(): CutReport {
+    return this.#lastCut;
   }
 
   /** Seconds of audio scheduled but not yet played. */
@@ -335,12 +427,14 @@ export class WebAudioHandler {
 
   /**
    * Pauses, after fading out if audible audio is playing (a hard stop clicks). Works before the first
-   * segment too: the context is then created already suspended.
+   * segment too: the context is then created already suspended. Resolves with a `SuspendReport` for the log.
    */
-  async suspend(): Promise<void> {
+  async suspend(): Promise<SuspendReport> {
     this.#suspendRequested = true;
+    const report: SuspendReport = { suspended: false, fadeMs: 0, drainMs: 0, waitedMs: 0, gainAtSuspend: 0, settleMs: 0 };
     const context = this.#context;
-    if (!context) return;
+    // No output yet: it will be created already suspended.
+    if (!context) return { ...report, suspended: true };
 
     const token = ++this.#fadeToken;
     const fadeSeconds = this.#fadeSeconds();
@@ -357,15 +451,24 @@ export class WebAudioHandler {
     // start of the next track on macOS). Waiting until the fade has reached the speakers leaves only silence there.
     const drainEndsAt = fadeEndsAt > 0 ? fadeEndsAt + this.latencySeconds : 0;
     const waitSeconds = isRunning ? drainEndsAt - context.currentTime : 0;
+    if (isRunning && fadeEndsAt > context.currentTime) report.fadeMs = toMs(fadeEndsAt - context.currentTime);
+    if (isRunning && fadeEndsAt > 0) report.drainMs = toMs(this.latencySeconds);
+
     if (waitSeconds > 0) {
+      const waitStartedAt = performance.now();
       await sleep(waitSeconds * 1000);
+      report.waitedMs = roundTo(performance.now() - waitStartedAt, 1);
       // Resumed or stopped during the fade: leave the context running.
-      if (token !== this.#fadeToken) return;
+      if (token !== this.#fadeToken) return report;
     }
     // Hold the output silent while suspended. `context.suspend()` takes a moment to land, and a new run appends
     // its first audio straight after asking for it; that audio must not be heard before `resume()` fades it in.
+    report.gainAtSuspend = roundTo(this.#gain?.gain.value ?? 0, 3);
     this.#rampGain(context, 0, 0);
+    const suspendStartedAt = performance.now();
     await context.suspend();
+    report.settleMs = roundTo(performance.now() - suspendStartedAt, 1);
+    return { ...report, suspended: true };
   }
 
   /**
@@ -406,6 +509,7 @@ export class WebAudioHandler {
   /** Silences (with a short fade if it is sounding) and drops everything scheduled, and resets the clock for the next `appendSegment`. */
   stop(): void {
     if (this.#context) this.#cutSegments(this.#context);
+    else this.#lastCut = { wasSounding: false, segments: 0, fadeMs: 0 };
     this.#waveformHistory = [];
     this.#scheduledFrames = 0;
     this.#baseTime = 0;
@@ -431,6 +535,11 @@ export class WebAudioHandler {
       this.#rampGain(context, 0, CUT_FADE_SECONDS);
       this.#cutEndsAt = cutAt;
     }
+    this.#lastCut = {
+      wasSounding: isSounding,
+      segments: this.#segments.length,
+      fadeMs: isSounding ? toMs(CUT_FADE_SECONDS) : 0,
+    };
     this.#segments.forEach((segment) => this.#detach(segment, cutAt));
     this.#segments = [];
     return cutAt;

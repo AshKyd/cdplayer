@@ -18,14 +18,23 @@ import {
   type TrackSpan,
 } from "./chunks";
 import { LEAD_CHECK_INTERVAL_MS, PREBUFFER_SECONDS, TARGET_LEAD_SECONDS } from "./buffering";
+import { formatClock } from "./format";
 import { previousStep, tracksFrom } from "./navigation";
+import { int16InterleavedToChannels, measureOpening } from "./pcm";
 import { isPlaybackActive, transition, type PlayerEvent, type PlayerStatus } from "./playerMachine";
 import { localStorageResumeStore, resumeQueueFor, type ResumeStore } from "./resumePoint";
-import { WebAudioHandler } from "./WebAudioHandler";
+import { SAMPLE_RATE, WebAudioHandler } from "./WebAudioHandler";
 
 export type { PlayerStatus } from "./playerMachine";
 
+/**
+ * The playback story (`devdocs/debug-log.md`): one info line per step the player takes, in plain words, with
+ * the details of that step attached. Users send us this file when something sounds wrong.
+ */
 const log = createLogger("cd-player");
+
+/** Milliseconds since `startedAt` (a `performance.now()` reading), rounded for the log. */
+const msSince = (startedAt: number) => Math.round(performance.now() - startedAt);
 
 interface Options {
   /** Does the audio scheduling. Tests pass one built on a fake `AudioContext`. */
@@ -178,6 +187,8 @@ export class CDPlayer {
   #discFingerprint = tocFingerprint(null);
   /** Track and position of the last save, so `#syncPosition()` doesn't write every frame. */
   #lastSaved = { trackNumber: -1, positionSeconds: -Infinity };
+  /** `performance.now()` when the current run started, so the log can say how long the first audio took. */
+  #runStartedAt = 0;
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -232,8 +243,9 @@ export class CDPlayer {
     // Segments can run dry mid-queue on a slow read: that is buffering, and only the end once everything is fetched.
     // The end of the queue forgets the resume point, so a finished disc starts from the top next time.
     this.#handler.onEnded = () => {
-      if (!this.#fetching) return this.stop();
-      this.#dispatch({ type: "underrun" });
+      if (!this.#fetching) return this.#stop("Reached the end of the queue");
+      if (!this.#dispatch({ type: "underrun" })) return;
+      this.#tell("Ran out of audio, buffering", { ...this.#where(), output: this.#handler.outputSnapshot() });
     };
     this.#handler.onInterruption = (interrupted) => this.#handleInterruption(interrupted);
   }
@@ -283,27 +295,42 @@ export class CDPlayer {
 
   /** Stops whatever is playing, then plays `track` alone from `timeSeconds`. */
   play(track: Track, timeSeconds = 0): Promise<void> {
-    return this.playQueue([track], timeSeconds);
+    return this.#playQueue([track], timeSeconds, `Play track ${track.number}`);
   }
 
   /** Stops whatever is playing, then plays `tracks` in order, starting the first at `timeSeconds`. Data tracks are skipped. */
   playQueue(tracks: Track[], timeSeconds = 0): Promise<void> {
+    return this.#playQueue(tracks, timeSeconds, "Play a queue");
+  }
+
+  /** `playQueue()`, with the reason the debug log gives for the run. */
+  #playQueue(tracks: Track[], timeSeconds: number, reason: string): Promise<void> {
     return this.#start(
       tracks.filter(({ is_audio }) => is_audio),
       timeSeconds,
+      reason,
     );
   }
 
   /** Plays `track` and every playable track after it on the disc, replacing the queue. */
   playFrom(track: Track): Promise<void> {
-    return this.playQueue(tracksFrom(this.tracks, track));
+    return this.#playFrom(track, `Play from track ${track.number}`);
+  }
+
+  #playFrom(track: Track, reason: string): Promise<void> {
+    return this.#playQueue(tracksFrom(this.tracks, track), 0, reason);
   }
 
   /** The play/pause button: pauses or resumes if audio is active, otherwise plays the disc from the first track. */
   playPause(): Promise<void> {
     if (isPlaybackActive(this.status)) return this.togglePause();
+    return this.#playDisc("Play the disc from the top");
+  }
+
+  /** Plays the disc from its first audio track. */
+  #playDisc(reason: string): Promise<void> {
     const first = this.tracks.find(({ is_audio }) => is_audio);
-    return first ? this.playFrom(first) : Promise.resolve();
+    return first ? this.#playFrom(first, reason) : Promise.resolve();
   }
 
   /** The previous button: restarts the track if it has been playing a while, otherwise plays the track before it. */
@@ -313,7 +340,7 @@ export class CDPlayer {
       currentTrackNumber: this.trackNumber,
       positionSeconds: this.positionSeconds,
     });
-    return step.kind === "play" ? this.playFrom(step.track) : this.seek(0);
+    return step.kind === "play" ? this.#playFrom(step.track, `Previous track (${step.track.number})`) : this.seek(0);
   }
 
   /** Adds an audio track to the end of the queue, or starts it if nothing is playing. */
@@ -325,6 +352,7 @@ export class CDPlayer {
     }
     if (!isPlaybackActive(this.status)) return;
     this.queue.push(track);
+    this.#tell(`Added track ${track.number} to the queue`, { queue: this.queue.map(({ number }) => number) });
     if (!this.#fetching) void this.#pump(this.#runId);
   }
 
@@ -342,11 +370,13 @@ export class CDPlayer {
       this.queue.splice(1);
       this.#fetchIndex = this.queue.length;
       this.#scheduledSeconds = nextSpan.startSeconds;
+      this.#tell("Cleared the queue", { droppedBufferedAudio: true });
       // Nothing more is coming, so don't keep waiting for a full prebuffer.
       this.#openGateIfReady();
       return;
     }
     this.queue.splice(this.#fetchIndex + 1);
+    this.#tell("Cleared the queue", { droppedBufferedAudio: false });
   }
 
   /**
@@ -355,17 +385,25 @@ export class CDPlayer {
    */
   next(): Promise<void> {
     const [, ...upcoming] = this.queue;
-    if (upcoming.length === 0) return Promise.resolve(this.stop());
+    if (upcoming.length === 0) return Promise.resolve(this.#stop("Next with nothing queued: stopped"));
 
     const [, nextSpan] = this.#spans;
-    if (!nextSpan || !this.#handler.skipTo(nextSpan.startSeconds)) return this.#start(upcoming, 0);
+    if (!nextSpan || !this.#handler.skipTo(nextSpan.startSeconds)) {
+      return this.#start(upcoming, 0, `Next track (${upcoming[0].number}), not buffered: restarting`);
+    }
 
+    const from = this.#where();
     this.#spans.shift();
     this.queue.shift();
     this.#fetchIndex--;
     this.trackNumber = nextSpan.trackNumber;
     this.positionSeconds = nextSpan.offsetSeconds;
     this.#saveResumePoint();
+    this.#tell(`Next track (${nextSpan.trackNumber}), already buffered`, {
+      from,
+      cut: this.#handler.lastCut,
+      output: this.#handler.outputSnapshot(),
+    });
     return Promise.resolve();
   }
 
@@ -384,28 +422,42 @@ export class CDPlayer {
       const timelineSeconds = span.startSeconds + targetSeconds - span.offsetSeconds;
       const bufferedEnd = this.#spans[1]?.startSeconds ?? this.#scheduledSeconds;
       if (timelineSeconds < bufferedEnd && this.#handler.skipTo(timelineSeconds)) {
+        const from = this.#where();
         this.positionSeconds = targetSeconds;
         this.#saveResumePoint();
+        this.#tell(`Seek to ${formatClock(targetSeconds)}, already buffered`, {
+          from,
+          cut: this.#handler.lastCut,
+          output: this.#handler.outputSnapshot(),
+        });
         return Promise.resolve();
       }
     }
 
     const wasPaused = this.status === "paused";
-    const restarted = this.#start(this.queue.slice(), seconds);
+    const restarted = this.#start(this.queue.slice(), seconds, `Seek to ${formatClock(seconds)}, not buffered: restarting`);
     if (wasPaused) void this.pause();
     return restarted;
   }
 
   /** Stops playback and clears the queue. The disc stays, ready to play, and will start from the top next time. */
   stop(): void {
-    if (!this.#stopKeepingResumePoint()) return;
+    this.#stop("Stopped");
+  }
+
+  /** `stop()`, with what the debug log says about it. */
+  #stop(reason: string): void {
+    if (!this.#stopKeepingResumePoint(reason)) return;
     this.#resumeStore.clear();
   }
 
   /** Stops playback but keeps the resume point, for a failed read (usually an eject). Returns whether it stopped. */
-  #stopKeepingResumePoint(): boolean {
+  #stopKeepingResumePoint(reason: string, details: Record<string, unknown> = {}): boolean {
+    const run = this.#runId;
+    const where = this.#where();
     if (!this.#dispatch({ type: "stop" })) return false;
     this.#teardownPlayback();
+    this.#tell(reason, { ...where, ...details, cut: this.#handler.lastCut }, run);
     return true;
   }
 
@@ -413,7 +465,10 @@ export class CDPlayer {
   async pause(): Promise<void> {
     if (!this.#dispatch({ type: "pause" })) return;
     this.#saveResumePoint();
-    await this.#handler.suspend();
+    const run = this.#runId;
+    const where = this.#where();
+    const suspend = await this.#handler.suspend();
+    this.#tell(`Paused at ${where.at}`, { ...where, suspend }, run);
   }
 
   async resume(): Promise<void> {
@@ -424,11 +479,16 @@ export class CDPlayer {
     // Still prebuffering: the handler stays held until enough is buffered.
     if (this.#prebuffering) {
       this.#dispatch({ type: "resume", to: "loading" });
+      this.#tell("Resumed while still buffering", { ...this.#where(), leadSeconds: this.#handler.outputSnapshot().leadSeconds });
       this.#wakeDrive();
       this.#openGateIfReady();
       return;
     }
+    const run = this.#runId;
+    const before = this.#handler.outputSnapshot();
+    const resumeStartedAt = performance.now();
     const isRunning = await this.#handler.resume();
+    this.#tell("Resumed", { ...this.#where(), before, resumed: isRunning, resumeMs: msSince(resumeStartedAt) }, run);
     // Something else (a new run, a stop) took over while waiting for the output.
     if (this.status !== "paused") return;
     // The output didn't start: stay paused with the "interrupted" notice. If the output comes back by
@@ -480,6 +540,9 @@ export class CDPlayer {
 
   /** A disc was found, replaced or removed. Whatever was playing or looked up belongs to the old disc. */
   #handleDiscChange(toc: Toc | null): void {
+    if (this.trackNumber !== null) {
+      this.#tell(toc ? "Disc changed: stopped playback" : "Disc removed: stopped playback", this.#where());
+    }
     this.#teardownPlayback();
     const token = ++this.#discToken;
     revokeCoverUrl(this.metadata);
@@ -559,7 +622,7 @@ export class CDPlayer {
   /** Plays the disc from the first track once it is ready (after the metadata lookup, so titles are in place). */
   #autoplayIfEnabled(): void {
     if (this.status !== "ready" || !this.#isAutoplayEnabled()) return;
-    void this.playPause();
+    void this.#playDisc("Autoplay the disc");
   }
 
   /* ── Resume point ───────────────────────────────────────────────────────────────────────────── */
@@ -602,7 +665,7 @@ export class CDPlayer {
     });
     if (!resume) return this.#autoplayIfEnabled();
 
-    void this.playQueue(resume.queue, resume.positionSeconds);
+    void this.#playQueue(resume.queue, resume.positionSeconds, "Carry on from the saved point");
     if (!this.#isAutoplayEnabled()) void this.pause();
   }
 
@@ -641,18 +704,54 @@ export class CDPlayer {
     if (!isEnoughBuffered && this.#fetching) return;
 
     this.#prebuffering = false;
-    void this.#handler.resume();
+    // What the output looked like as the sound was let out: it should be suspended at gain 0, so the fade-in starts from silence.
+    const run = this.#runId;
+    const leadSeconds = Number(this.#handler.leadSeconds.toFixed(2));
+    const before = this.#handler.outputSnapshot();
+    const resumeStartedAt = performance.now();
+    void this.#handler.resume().then((resumed) =>
+      this.#tell(
+        "Buffered enough: playing",
+        {
+          leadSeconds,
+          sinceStartMs: msSince(this.#runStartedAt),
+          before,
+          resumed,
+          resumeMs: msSince(resumeStartedAt),
+        },
+        run,
+      ),
+    );
     this.#markPlaying();
   }
 
   #markPlaying(): void {
     this.#startedPlaying = true;
-    this.#dispatch({ type: "chunkArrived" });
+    const wasBuffering = this.status === "buffering";
+    if (this.#dispatch({ type: "chunkArrived" }) && wasBuffering) {
+      this.#tell("Audio flowing again", { ...this.#where(), leadSeconds: this.#handler.outputSnapshot().leadSeconds });
+    }
+  }
+
+  /* ── Debug log ──────────────────────────────────────────────────────────────────────────────── */
+
+  /** Writes one step of the playback story, tagged with its run so the lines of one run can be followed. */
+  #tell(message: string, details: Record<string, unknown> = {}, run = this.#runId): void {
+    log.info(message, { run, ...details });
+  }
+
+  /** Where playback is, for the log: the track and position, as `m:ss`. */
+  #where(): { track: number | null; at: string } {
+    return { track: this.trackNumber, at: formatClock(this.positionSeconds) };
   }
 
   /** Pauses (and later resumes) when the system stops and restarts the audio, without touching a user's own pause. */
   #handleInterruption(interrupted: boolean): void {
     this.interrupted = interrupted;
+    this.#tell(interrupted ? "The system stopped the audio" : "The system started the audio again", {
+      ...this.#where(),
+      status: this.status,
+    });
 
     if (interrupted) {
       if (this.status !== "playing" && this.status !== "buffering") return;
@@ -666,19 +765,29 @@ export class CDPlayer {
     this.#pausedByInterruption = false;
   }
 
-  #start(tracks: Track[], timeSeconds: number): Promise<void> {
+  /** Starts a run: stops what is playing and plays `tracks` from `timeSeconds`. `reason` opens the run in the debug log. */
+  #start(tracks: Track[], timeSeconds: number, reason: string): Promise<void> {
     const [first] = tracks;
     if (!first) {
-      this.stop();
+      this.#stop(`${reason}: no audio tracks, stopped`);
       return Promise.resolve();
     }
     // Not allowed until a disc is there and its metadata has settled.
     if (transition(this.status, { type: "play" }) === null) return Promise.resolve();
 
+    const wasPlaying = this.trackNumber === null ? null : this.#where();
     this.#onBeforePlay();
     this.#claimHandler();
     this.#teardownPlayback();
     const runId = this.#runId;
+    this.#runStartedAt = performance.now();
+    this.#tell(reason, {
+      queue: tracks.map(({ number }) => number),
+      from: formatClock(timeSeconds),
+      wasPlaying,
+      cut: this.#handler.lastCut,
+      output: this.#handler.outputSnapshot(),
+    });
     const startSector = startSectorForTime(first, timeSeconds);
     this.error = "";
     this.unreadableSectors = 0;
@@ -689,7 +798,9 @@ export class CDPlayer {
     this.#dispatch({ type: "play" });
     // Hold the audio silent until the prebuffer is full.
     this.#prebuffering = true;
-    void this.#handler.suspend();
+    void this.#handler
+      .suspend()
+      .then((suspend) => this.#tell("Holding the audio silent while buffering", { suspend }, runId));
     this.#trackPosition(runId);
     return this.#pump(runId, startSector);
   }
@@ -703,7 +814,7 @@ export class CDPlayer {
     return this.#fetchQueue(isCancelled, firstStartSector).catch((reason) => {
       if (isCancelled()) return;
       this.error = String(reason);
-      this.#stopKeepingResumePoint();
+      this.#stopKeepingResumePoint("Stopped: reading the disc failed", { error: this.error });
       // A failed read usually means the disc was ejected: look at the drive straight away.
       void this.checkDisc();
     });
@@ -755,6 +866,7 @@ export class CDPlayer {
       this.#wakeRead = false;
 
       const sectorCount = nextChunkSectorCount(track, cursorSector, isFirstChunk);
+      const readStartedAt = performance.now();
       const { response, body } = await this.#readChunk(chunkUrl(this.#baseUrl, track.number, cursorSector, sectorCount));
       if (isCancelled()) return;
       if (!response.ok) throw new Error(`${response.status}: ${new TextDecoder().decode(body)}`);
@@ -762,7 +874,9 @@ export class CDPlayer {
       const sectorsRead = Math.floor(body.byteLength / SECTOR_BYTES);
       if (sectorsRead === 0) throw new Error("drive returned no audio");
       // The bridge has already swapped sectors it couldn't read for silence, so playback carries on.
-      this.unreadableSectors += Number(response.headers.get(UNREADABLE_SECTORS_HEADER)) || 0;
+      const unreadableSectors = Number(response.headers.get(UNREADABLE_SECTORS_HEADER)) || 0;
+      this.unreadableSectors += unreadableSectors;
+      if (isFirstChunk) this.#tellFirstAudio(track, cursorSector, body, { readMs: msSince(readStartedAt), unreadableSectors });
 
       // Record where this track starts on the timeline before its first chunk is scheduled.
       if (cursorSector === startSector) {
@@ -779,6 +893,20 @@ export class CDPlayer {
       else this.#markPlaying();
       isFirstChunk = false;
     }
+  }
+
+  /**
+   * Logs the run's first chunk, with how loud its opening is and its largest jump between samples. A scratch
+   * read from the disc shows up there; one made by the audio output doesn't. Runs once per run, not per chunk.
+   */
+  #tellFirstAudio(track: Track, startSector: number, pcm: ArrayBuffer, read: { readMs: number; unreadableSectors: number }): void {
+    this.#tell("First audio read from the disc", {
+      track: track.number,
+      from: formatClock(startSector / SECTORS_PER_SECOND),
+      ...read,
+      sinceStartMs: msSince(this.#runStartedAt),
+      opening: measureOpening({ channels: int16InterleavedToChannels(pcm), sampleRate: SAMPLE_RATE }),
+    });
   }
 
   /** Updates the current track and `positionSeconds` each frame for the life of this run. */
@@ -804,6 +932,7 @@ export class CDPlayer {
 
     const [span] = this.#spans;
     if (!span) return;
+    if (finishedCount > 0) this.#tell(`Now playing track ${span.trackNumber}`, { previous: this.trackNumber });
     this.trackNumber = span.trackNumber;
     // A skip lands within a frame of a track start; don't show a position before the track's own start.
     this.positionSeconds = Math.max(span.offsetSeconds, timelineSeconds - span.startSeconds + span.offsetSeconds);

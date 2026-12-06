@@ -65,6 +65,7 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
   - When a disc is ready (after the metadata lookup) and the saved point has the same fingerprint, the saved queue is played from the saved position. With autoplay off it is paused straight away, so it waits at that point for Play (the first chunk is still read). With autoplay on it plays.
   - A different disc clears the point and starts as normal, from the top. The old disc then starts from the top too. The point is shared with `FilePlayer`, so an MP3 disc played in between also counts as a different disc.
   - The point is kept when the app closes, the disc is ejected, or a read fails (usually an eject). It is cleared by `stop()`, by the queue playing to the end, and by `release()` (the file player taking over).
+- Every step of playback is written to the debug log as one `[cd-player]` line, with its details attached: see "Playback story" in [debug-log.md](debug-log.md).
 - The UI is described in [ui.md](ui.md). It only reads state and calls `playFrom()`, `playPause()`, `previous()`, `next()` and `seek()`. `enqueue()` and `clearQueue()` are not used by it yet.
 
 ## Known issues

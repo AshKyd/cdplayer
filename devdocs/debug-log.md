@@ -32,6 +32,23 @@ Tauri's app log dir:
 - Past 5 MB in one launch the file starts again, as a safety cap.
 - Outside Tauri (Storybook, tests) nothing is forwarded.
 
+## Playback story
+
+`CDPlayer` and `FilePlayer` write one info line per step they take, so the log reads as what the player did, in order. Each line's message is the step in plain words; its JSON holds the details. Scopes are `[cd-player]` and `[file-player]`; tracks are numbers and files are their place in the playlist (from 1), never paths or titles.
+
+- `run`: on every line. Each play, restart or stop starts a new run, so the lines of one run can be followed when they interleave.
+- A run opens with why it started: "Play track 5", "Play from track 5", "Previous track (4)", "Next track (6), not buffered: restarting", "Seek to 1:30, not buffered: restarting", "Carry on from the saved point", "Autoplay the disc". With it: `queue`, `from`, `wasPlaying`, `cut` (`WebAudioHandler.lastCut`) and `output` (`outputSnapshot()`).
+- Then "Holding the audio silent while buffering" (`suspend`: a `SuspendReport`), "First audio read from the disc" or "First audio decoded" (`readMs`, `sinceStartMs`, `unreadableSectors`, `opening`), and "Buffered enough: playing" (`leadSeconds`, `before`: the output before `resume()`, `resumed`, `resumeMs`).
+- Other steps: "Next track (N), already buffered" and "Seek to m:ss, already buffered" (with `cut`), "Now playing track N" (gapless), "Paused at m:ss" (`suspend`), "Resumed" (`before`, `resumed`), "Ran out of audio, buffering", "Audio flowing again", "The system stopped the audio" and "...started the audio again", "Cleared the queue", "Added ... to the queue", and stops with their reason ("Stopped", "Reached the end of the queue", "Stopped: reading the disc failed", "Disc removed: stopped playback").
+- Nothing is logged per chunk or per frame. `opening` is worked out once per run, from the first 200 ms.
+
+For a scratch or click when a track starts, look at:
+
+- `latencyMs.used` on the run's opening line: `base` or `none` means the webview gave no real output latency, so the drain wait (`drainMs`) may be too short, especially on Bluetooth.
+- `suspend.suspended` and `suspend.gainAtSuspend` on "Holding the audio silent while buffering": the output should have been suspended at a gain near 0.
+- `before.state` and `before.gain` on "Buffered enough: playing": `suspended` and `0` mean the fade-in started from silence.
+- `opening` on the first-audio line: a high `peak` or `largestJump` at the start of a track means the noise is in the data read from the disc or file, not made by the output.
+
 ## Limits
 
 - Only the last launch before this one is kept.
