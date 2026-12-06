@@ -1,5 +1,5 @@
-import { withTimeout } from "$lib/async/withTimeout";
-import { createLogger } from "$lib/debugLog/debugLog";
+import { withTimeout } from "../async/withTimeout";
+import { createLogger } from "../debugLog/debugLog";
 import { int16InterleavedToChannels } from "./pcm";
 
 /** CD sample rate. The context is created at this rate so the browser never resamples chunk by chunk. */
