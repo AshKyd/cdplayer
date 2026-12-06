@@ -24,7 +24,7 @@
     { key: "number", label: "#", align: "right", cell: numberCell, hideInList: true },
     { key: "title", label: "Title", fitFlex: 2, cell: titleCell },
     ...(hasTrackArtists ? [{ key: "artist", label: "Artist", fitFlex: 1 }] : []),
-    { key: "duration", label: "Time", align: "right" },
+    { key: "duration", label: "Time", align: "right", cell: durationCell },
   ]);
 
   /** The row last clicked; the library reports clicks per row, and a double-click is two of them. */
@@ -56,8 +56,21 @@
         </span>
       {/if}
     </span>
-    {row.number}
+    {@render boldWidthText(String(row.number))}
   </span>
+{/snippet}
+
+{#snippet durationCell(row: TrackRow)}
+  {@render boldWidthText(row.duration)}
+{/snippet}
+
+<!--
+  The table sizes fitted columns once, from the rows as first drawn, and doesn't re-measure when the
+  current track (drawn bold) changes. A hidden bold copy makes every row as wide as its bold version,
+  so a short column like Time never clips when its row becomes current.
+-->
+{#snippet boldWidthText(text: string)}
+  <span class="bold-width"><span>{text}</span><span class="bold-ghost" aria-hidden="true">{text}</span></span>
 {/snippet}
 
 {#snippet titleCell(row: TrackRow)}
@@ -103,6 +116,22 @@
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  /* Both copies sit in one grid cell, so the cell takes the wider (bold) width. */
+  .bold-width {
+    display: inline-grid;
+    justify-items: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bold-width > * {
+    grid-area: 1 / 1;
+  }
+
+  .bold-ghost {
+    font-weight: 600;
+    visibility: hidden;
   }
 
   .title-number {
