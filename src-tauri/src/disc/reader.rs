@@ -29,8 +29,10 @@ const READER_STOPPED: &str = "disc reader has stopped";
 /// How long the reader waits for things. Tests pass short ones.
 #[derive(Clone, Copy, Debug)]
 pub struct ReaderTimings {
-    /// How long the drive stays open after the last request. Long enough that a run of chunk reads
-    /// shares one open; short enough that the disc can be ejected soon after playback pauses.
+    /// How long the drive stays open after the last request. Longer than the gap between playback chunk reads
+    /// (a 5 s chunk every 5 s, read in about 1.25 s at 4x), so a whole run shares one open and the speed request
+    /// is sent once, not before every chunk. Short enough that the disc can be ejected soon after playback pauses;
+    /// the app's own eject calls `release()` first and doesn't wait for it.
     pub idle_close: Duration,
     /// Time one chunk read may spend retrying bad sectors before it gives up (see `read_salvaging`).
     pub read_budget: Duration,
@@ -44,7 +46,7 @@ impl Default for ReaderTimings {
         // The budget and watchdog are shared with JS, which waits longer (see `timings`).
         let timings = &crate::timings::DRIVE_TIMINGS;
         Self {
-            idle_close: Duration::from_secs(1),
+            idle_close: Duration::from_secs(10),
             read_budget: timings.cd_read_budget(),
             watchdog: timings.cd_reader_watchdog(),
         }

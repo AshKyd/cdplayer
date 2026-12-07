@@ -43,7 +43,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - All requests go through that one thread, so a read and a reload never overlap.
 - The drive is only held open while in use, because an open handle stops the OS ejecting the disc (macOS reports it as in use). `cd-da-reader` opens `/dev/rdiskN` read-only without an exclusive lock, but the open file descriptor is still enough to block an eject.
   - A TOC check (`reload()`) releases the drive straight after reading.
-  - A read opens the drive if needed and keeps it open until `ReaderTimings::idle_close` (1 s) after the last request, so a run of chunk reads shares one open. The drive is then released.
+  - A read opens the drive if needed and keeps it open until `ReaderTimings::idle_close` (10 s) after the last request. Playback reads a 5 s chunk about every 5 s, so the whole run shares one open and the speed request is sent once. Reopening before each chunk resent it every time, which can make a drive pause or drop its cache. The drive is then released.
   - A failed read also releases the drive.
   - When a read has to open the drive again, the TOC must match the one already known. If it does not, the read fails with "the disc changed" instead of reading sector numbers from another disc.
 - `DiscHandle::read_sectors()` queues a read and blocks until it is done, or until the watchdog fires. It is cheap to clone.
@@ -91,7 +91,7 @@ Reads an audio CD in Rust and gives the frontend its track list and raw audio, i
 - No re-read and compare (no verification of audio the drive reports as read fine), and no interpolation over unreadable sectors: they are silent.
 - CD-Text is returned raw and parsed in JS ([cd-text.md](cd-text.md)).
 - The first read after idle can take a few seconds while the drive spins up.
-- Each open sends the 4x request again, so the drive may re-spin when playback resumes after more than 1 s idle.
+- Each open sends the 4x request again, so the drive may re-spin when playback resumes after more than 10 s idle.
 - Linux: the speed request opens `/dev/srN` read-write. A user without write access to the drive gets no 4x; playback still works.
-- During playback the drive is open while chunks are read and for 1 s after, so an eject can still be refused for a moment. If it succeeds, the next read fails and playback stops.
+- During playback the drive stays open, and for up to 10 s after the last read, so an eject from outside the app (Finder, the drive's button) can be refused for that long. The app's own eject releases the drive first. While paused, the disc watcher's `get_toc` poll also releases it. If it succeeds, the next read fails and playback stops.
 - That an open handle blocks eject on macOS is the expected cause, not confirmed on hardware. Check by ejecting while idle.
