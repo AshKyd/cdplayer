@@ -4,7 +4,7 @@ Checks GitHub for a newer release than the running version. It only tells the us
 
 ## Files
 
-- `src/lib/updates/checkForUpdate.ts`: `checkForUpdate()`, `parseVersion()`, `compareVersions()`, `isNewerVersion()`, `RELEASES_REPOSITORY`.
+- `src/lib/updates/checkForUpdate.ts`: `checkForUpdate()`, `parseVersion()`, `compareVersions()`, `isNewerVersion()`, `RELEASES_REPOSITORY`, `DOWNLOAD_PAGE_URL`.
 - `src/lib/updates/UpdateCheck.svelte.ts`: `UpdateCheck`, the reactive state (`result`, `isChecking`, `run()`) used by the component. Each run takes at least 1.2 s (`MINIMUM_CHECK_MS`) so the "Check now" spinner doesn't just flicker.
 - `src/lib/updates/notifyUpdateOnLaunch.ts`: the launch check, `notifyUpdateOnLaunch()`, and the toast's content, `updateNotice()`.
 - `src/lib/components/UpdateNotification/UpdateNotification.svelte`: runs the launch check on mount and shows its toast in its own `FadingNotificationArea`, top right. Rendered by `src/routes/+page.svelte`.
@@ -27,7 +27,7 @@ Checks GitHub for a newer release than the running version. It only tells the us
 - Text shown to the user doesn't mention GitHub.
 - The launch check runs only in the main window, when `checkForUpdatesOnLaunch` is on (the default). It shows a one-line "New version available" toast (`updateNotice()`, no title or version number) with a "Download" button and ×, top right, in `UpdateNotification`'s own `Notifications` list and `FadingNotificationArea`, which fades it in and out. Up to date and errors are only logged.
 - The toast closes after 10 s, from the ×, Escape, or "Download". Any close saves the version to `dismissedUpdateVersion`, and the launch check never shows that version again. A newer release gets a new toast. akui reports a timeout the same way as the ×, so a toast that timed out also counts.
-- "Download" opens the release page in the system browser with the opener plugin (`opener:default` allows https URLs).
+- "Download" opens `DOWNLOAD_PAGE_URL` (`https://cdplayer.app/download`), not the GitHub release page, in the system browser with the opener plugin (`opener:default` allows https URLs).
 
 ## Limits
 

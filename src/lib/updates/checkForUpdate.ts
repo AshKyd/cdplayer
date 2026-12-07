@@ -1,6 +1,12 @@
 /** The repository whose GitHub releases are the app's published versions. */
 export const RELEASES_REPOSITORY = "AshKyd/cdplayer";
 
+/**
+ * Where "Download" sends people. The website's download page picks the right build for their OS,
+ * which a GitHub release page full of assets doesn't.
+ */
+export const DOWNLOAD_PAGE_URL = "https://cdplayer.app/download";
+
 /** GitHub can be slow; nothing waits on this, but a stuck request shouldn't spin forever. */
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -31,7 +37,6 @@ interface Options {
 interface GitHubRelease {
   tag_name?: string;
   name?: string | null;
-  html_url?: string;
 }
 
 /**
@@ -99,7 +104,7 @@ export const checkForUpdate = async ({
   return {
     status: "update-available",
     latestVersion: latestVersionText,
-    releaseUrl: release.html_url ?? `https://github.com/${repository}/releases/latest`,
+    releaseUrl: DOWNLOAD_PAGE_URL,
     releaseName: release.name || tag,
   };
 };

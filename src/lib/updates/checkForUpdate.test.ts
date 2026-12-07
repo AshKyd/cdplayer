@@ -60,7 +60,7 @@ describe("checkForUpdate", () => {
       status: "update-available",
       latestVersion: "0.2.0",
       releaseName: "Spring",
-      releaseUrl: "https://github.com/owner/name/releases/tag/v0.2.0",
+      releaseUrl: "https://cdplayer.app/download",
     });
   });
 
