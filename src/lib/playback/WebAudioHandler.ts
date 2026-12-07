@@ -1,5 +1,6 @@
 import { withTimeout } from "../async/withTimeout";
 import { createLogger } from "../debugLog/debugLog";
+import { OutputStallDetector } from "./outputStallDetector";
 import { int16InterleavedToChannels } from "./pcm";
 
 /** CD sample rate. The context is created at this rate so the browser never resamples chunk by chunk. */
@@ -24,6 +25,9 @@ const VOLUME_GLIDE_SECONDS = 0.05;
 /** How long the volume must stay put before it is written to the debug log, so a scroll logs once. */
 const VOLUME_LOG_DELAY_MS = 1000;
 
+/** How often the output clock is compared with the wall clock to spot a stall (`OutputStallDetector`). */
+const STALL_CHECK_INTERVAL_MS = 250;
+
 /**
  * Turns the user's linear volume (0 to 1) into a gain. Loudness is heard roughly logarithmically, so a
  * straight line would put nearly all of the audible change in the bottom of the slider. Squaring spreads it out.
@@ -37,6 +41,8 @@ interface Options {
   fadeSeconds?: () => number;
   /** Longest `resume()` waits for the context to start before treating it as an interruption. */
   resumeTimeoutMs?: number;
+  /** The wall clock in milliseconds, for spotting output stalls. Defaults to `performance.now()`; tests pass their own. */
+  now?: () => number;
 }
 
 const log = createLogger("web-audio");
@@ -129,6 +135,8 @@ export class WebAudioHandler {
   #createContext: () => AudioContext;
   #fadeSeconds: () => number;
   #resumeTimeoutMs: number;
+  #now: () => number;
+  #stallDetector = new OutputStallDetector();
   #context: AudioContext | null = null;
   /** Every segment plays through this, so a pause or resume can fade the whole output. */
   #gain: GainNode | null = null;
@@ -163,10 +171,12 @@ export class WebAudioHandler {
     createContext = () => new AudioContext({ sampleRate: SAMPLE_RATE }),
     fadeSeconds = () => 0,
     resumeTimeoutMs = 3000,
+    now = () => performance.now(),
   }: Options = {}) {
     this.#createContext = createContext;
     this.#fadeSeconds = fadeSeconds;
     this.#resumeTimeoutMs = resumeTimeoutMs;
+    this.#now = now;
   }
 
   #getContext(): AudioContext {
@@ -192,7 +202,27 @@ export class WebAudioHandler {
     // Honour a pause requested before the first segment arrived; otherwise make sure it is running,
     // since a context made outside a user gesture can start suspended.
     void (this.#suspendRequested ? context.suspend() : context.resume()).catch(() => {});
+    // Lives as long as the context (one per app); it does nothing but read two clocks unless audio is playing.
+    setInterval(() => this.#checkForStall(context), STALL_CHECK_INTERVAL_MS);
     return context;
+  }
+
+  /**
+   * Logs a pause in the audio that nothing else reports: the output stopped taking audio while playing, so the
+   * context clock stood still (see `OutputStallDetector`). Buffering can't cause this (that logs an underrun),
+   * so it points at the output: the audio device, Bluetooth, or the system being too busy to feed it.
+   */
+  #checkForStall(context: AudioContext): void {
+    const isPlaying = context.state === "running" && !this.#suspendRequested && this.#segments.length > 0;
+    if (!isPlaying) return this.#stallDetector.reset();
+
+    const stall = this.#stallDetector.sample({ contextSeconds: context.currentTime, wallSeconds: this.#now() / 1000 });
+    if (!stall) return;
+    log.warn("Audio output stalled while playing", {
+      ...stall,
+      playedSeconds: roundTo(this.playedSeconds, 2),
+      ...this.outputSnapshot(),
+    });
   }
 
   #handleStateChange(context: AudioContext): void {

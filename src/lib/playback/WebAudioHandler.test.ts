@@ -42,6 +42,52 @@ describe("WebAudioHandler", () => {
     });
   });
 
+  describe("output stalls", () => {
+    /** A handler whose wall clock is the test's, ticking with fake timers. */
+    const setupWithClock = () => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let wallMs = 0;
+      const context = new FakeAudioContext();
+      const handler = new WebAudioHandler({ createContext: () => context as unknown as AudioContext, now: () => wallMs });
+      /** Moves both clocks on by `ms`, the context clock only by `contextMs`, and lets the stall check run. */
+      const advance = async (ms: number, contextMs = ms) => {
+        wallMs += ms;
+        context.currentTime += contextMs / 1000;
+        await vi.advanceTimersByTimeAsync(ms);
+      };
+      const stallLogs = () => warn.mock.calls.filter((args) => String(args.join(" ")).includes("Audio output stalled"));
+      return { context, handler, advance, stallLogs };
+    };
+
+    it("logs when the output clock stands still while playing", async () => {
+      const { handler, advance, stallLogs } = setupWithClock();
+      handler.appendSegment(silence(30));
+
+      await advance(250);
+      await advance(250, 0);
+      await advance(250);
+
+      expect(stallLogs()).toHaveLength(1);
+      vi.useRealTimers();
+    });
+
+    it("doesn't count time spent paused", async () => {
+      const { handler, advance, stallLogs } = setupWithClock();
+      handler.appendSegment(silence(30));
+      await advance(250);
+
+      await handler.suspend();
+      await advance(5000, 0);
+      await handler.resume();
+      await advance(250);
+      await advance(250);
+
+      expect(stallLogs()).toHaveLength(0);
+      vi.useRealTimers();
+    });
+  });
+
   describe("pausing before the first segment", () => {
     it("creates the context suspended, and runs it again on resume", async () => {
       const { context, handler } = setup();

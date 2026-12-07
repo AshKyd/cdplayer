@@ -5,12 +5,13 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 ## Files
 
 - `src/lib/playback/WebAudioHandler.ts`: the class.
+- `src/lib/playback/outputStallDetector.ts`: `OutputStallDetector`, which spots the output clock standing still while playing.
 - `src/lib/playback/pcm.ts`: `int16InterleavedToChannels()`, 16-bit interleaved stereo to two `Float32Array`s.
 - `src/lib/playback/FakeAudioContext.testing.ts`: a fake `AudioContext` for tests.
 
 ## API
 
-- `new WebAudioHandler({ createContext, fadeSeconds, resumeTimeoutMs })`: optional. `resumeTimeoutMs` (default 3000) is how long `resume()` waits for the context to start. `createContext` makes the `AudioContext`; tests pass a fake. `fadeSeconds` returns the fade length in seconds, read on each pause/resume; default 0 (no fade).
+- `new WebAudioHandler({ createContext, fadeSeconds, resumeTimeoutMs, now })`: optional. `now` is the wall clock in ms for stall checks (default `performance.now()`). `resumeTimeoutMs` (default 3000) is how long `resume()` waits for the context to start. `createContext` makes the `AudioContext`; tests pass a fake. `fadeSeconds` returns the fade length in seconds, read on each pause/resume; default 0 (no fade).
 - `appendSegment(pcm: ArrayBuffer)`: queues headerless 16-bit, 44.1 kHz, stereo PCM after what is already scheduled.
 - `appendBuffer(buffer: AudioBuffer)`: queues already-decoded 44.1 kHz audio (any channel count) after what is already scheduled. Throws for another sample rate. `appendSegment()` builds a buffer and calls this.
 - `leadSeconds`: audio scheduled but not yet played, on the context clock.
@@ -50,6 +51,7 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - A requested pause is remembered. `suspend()` before the first segment works: the context is created already suspended. `resume()` and `stop()` clear it. A context made outside a user gesture can start suspended, so a new context is also told to resume unless a pause was requested.
 - Interruptions come from the context's `statechange` event. A state other than `running` that was not requested (`suspended`, or WebKit's `interrupted`) is an interruption: the handler reports it once, then calls `context.resume()`. If that works the state returns to `running` and it reports recovery. If the webview refuses (it needs a user gesture), the owner's `resume()` from a click does it.
 - Debug log (`[web-audio]`): "Audio output created" with an `outputSnapshot()`; every context state change, at debug when the handler asked for it and at info ("changed by the system") when it didn't. The players log everything else, using the reports above.
+- Output stalls: every 250 ms while playing (running, not pausing, audio scheduled), `currentTime` is compared with the wall clock. The context clock only moves as the output takes audio, so if it falls behind by 50 ms or more and then moves again, the output stopped and the audio was heard late, as a pause. That is logged at warn as "Audio output stalled while playing", with `stallMs`, `overSeconds`, `playedSeconds` and an `outputSnapshot()`. An underrun is not a stall (the clock keeps going; the players log it). `OutputStallDetector` compares reading by reading, so the clock's step size (one reading behind, the next ahead) and slow drift between the device and wall clocks are not counted.
 - `playedSeconds` subtracts `latencySeconds` from the context clock, because audio scheduled at time `t` reaches the speakers at `t + latency`. It is read on every call, so a change of output device is picked up. `leadSeconds` does not, since it is about buffering, not what is heard.
 
 ## Limits
@@ -63,4 +65,5 @@ Schedules PCM segments back to back on the Web Audio clock. It knows nothing abo
 - `readWaveform()` keeps one snapshot per call, so its delay is accurate to the caller's poll interval (about 33 ms at 30 fps).
 - The context follows the system default output device. It is not re-pointed at a new device.
 - Interruption recovery is untested on real hardware.
+- Stall checks only see the output clock stopping. A dropout below Web Audio where the clock keeps going (a Bluetooth link losing packets, a render glitch that skips audio) is not seen. A stall is logged when it ends, so one that never ends shows as an interruption instead.
 - When an underrun starts, the audio still stops dead: the handler doesn't know a segment is the last one until nothing follows it. The system also cuts audio dead when it interrupts it.
