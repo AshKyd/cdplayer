@@ -9,6 +9,8 @@ use std::{sync::LazyLock, time::Duration};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DriveTimings {
     /// Longest one SCSI command to the drive may take (Linux `SG_IO`, Windows pass-through).
+    /// macOS sends no SCSI commands of its own, so it never reads this; the field stays so the shared file parses.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub scsi_command_ms: u32,
     /// Time one CD chunk read may spend retrying bad sectors (`ReaderTimings::read_budget`).
     pub cd_read_budget_ms: u64,
