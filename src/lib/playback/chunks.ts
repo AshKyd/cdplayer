@@ -15,6 +15,19 @@ export const startSectorForTime = (track: Track, timeSeconds: number) =>
 export const nextChunkSectorCount = (track: Track, cursorSector: number, isFirstChunk: boolean) =>
   Math.min(isFirstChunk ? FIRST_CHUNK_SECTORS : CHUNK_SECTORS, trackSectorCount(track) - cursorSector);
 
+/**
+ * A clean read slower than this multiple of real time is worth a log line. At 4x a 5 s chunk takes about 1.25 s;
+ * one that takes over half its length means the drive retried (a scratch it got through in the end), or spun up.
+ */
+const SLOW_READ_MULTIPLE = 2;
+
+/**
+ * Whether a chunk read went badly enough to log: some sectors were unreadable (sent as silence), or it was slow.
+ * Every chunk is read, so a good one logs nothing.
+ */
+export const isTroubledRead = ({ readMs, sectorsRead, unreadableSectors }: { readMs: number; sectorsRead: number; unreadableSectors: number }) =>
+  unreadableSectors > 0 || readMs * SLOW_READ_MULTIPLE > (sectorsRead / SECTORS_PER_SECOND) * 1000;
+
 /** One queued track's place on the `WebAudioHandler` timeline, which runs continuously across tracks. */
 export interface TrackSpan {
   trackNumber: number;

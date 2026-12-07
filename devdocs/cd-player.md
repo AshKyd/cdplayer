@@ -76,6 +76,7 @@ The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrai
 - `seek()` and `next()` jump to the chosen frame; they do not fade, so a click is possible at the cut.
 - The first chunk after the drive has been idle can take a few seconds while the drive spins up. `status` stays `loading` until it arrives.
 - Sectors the drive can't read are sent as silence by the bridge (see [cd-bridge.md](cd-bridge.md)). `unreadableSectors` adds up the `X-Unreadable-Sectors` header of each chunk for the current run, and the UI shows a warning. Playback carries on.
+- Any chunk after the first that had unreadable sectors, or read slower than 2x real time (`isTroubledRead()` in `chunks.ts`; usually the drive retrying over a scratch), is logged: "Chunk had unreadable sectors, sent as silence" or "Chunk read was slow", with the track, the `from`/`to` time in the track, `readMs`, `unreadableSectors` and `playsInSeconds` (the audio ahead of it, so roughly when it is heard). The first chunk is covered by "First audio read from the disc".
 - A chunk the bridge can't serve at all (disc ejected, or more than 32 bad sectors in one chunk, about 0.4 s) stops playback and clears the queue, rather than playing silence.
 - Reading around damage can be slow, so the buffer may run dry near a scratch (shown as `buffering`).
 - Interruptions are untested on real hardware (Bluetooth switching, sleep/wake). The context follows the system default output device and is not re-pointed at a new one.

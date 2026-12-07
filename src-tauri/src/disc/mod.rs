@@ -185,6 +185,10 @@ fn read_salvaging(
     struct Salvage {
         pcm: Vec<u8>,
         unreadable_sectors: u32,
+        /// The sectors sent as silence, for the log.
+        silenced: Vec<i32>,
+        /// Reads the drive failed (each after the crate's own retries), for the log.
+        failed_reads: u32,
         last_error: String,
         deadline: Instant,
     }
@@ -196,6 +200,10 @@ fn read_salvaging(
         read_range: &mut dyn FnMut(i32, u32) -> Result<Vec<u8>, String>,
     ) -> Result<(), String> {
         let result = read_range(start_sector, sector_count);
+        if let Err(message) = &result {
+            salvage.failed_reads += 1;
+            salvage.last_error.clone_from(message);
+        }
         if result.is_err() && Instant::now() >= salvage.deadline {
             log::warn!(
                 "[cd-reader] read of {sector_count} sectors at {start_sector} gave up: out of time after {} unreadable sectors",
@@ -205,9 +213,9 @@ fn read_salvaging(
         }
         match result {
             Ok(pcm) => salvage.pcm.extend(pcm),
-            Err(message) if sector_count == 1 => {
+            Err(_) if sector_count == 1 => {
                 salvage.unreadable_sectors += 1;
-                salvage.last_error = message;
+                salvage.silenced.push(start_sector);
                 if salvage.unreadable_sectors > MAX_UNREADABLE_SECTORS_PER_READ {
                     return Err(format!("too many unreadable sectors: {}", salvage.last_error));
                 }
@@ -222,18 +230,55 @@ fn read_salvaging(
         Ok(())
     }
 
+    let started = Instant::now();
     let mut salvage = Salvage {
         pcm: Vec::with_capacity(sector_count as usize * SECTOR_BYTES),
         unreadable_sectors: 0,
+        silenced: vec![],
+        failed_reads: 0,
         last_error: String::new(),
         deadline,
     };
-    fill(&mut salvage, start_sector, sector_count, read_range)?;
+    // Nothing salvaged at all is a failed read, not a chunk of silence.
+    let filled = fill(&mut salvage, start_sector, sector_count, read_range).and_then(|()| {
+        let is_all_lost = sector_count > 0 && salvage.unreadable_sectors == sector_count;
+        if is_all_lost { Err(salvage.last_error.clone()) } else { Ok(()) }
+    });
 
-    if sector_count > 0 && salvage.unreadable_sectors == sector_count {
-        return Err(salvage.last_error);
+    // ---- Log any read the drive struggled with ----
+    // A clean read logs nothing (that is every chunk). One that needed salvaging is how a scratch shows in the log:
+    // which sectors were lost, and how long the retries held the reader up.
+    if salvage.failed_reads > 0 {
+        log::warn!(
+            "[cd-reader] read of {sector_count} sectors at {start_sector} needed salvaging: {} failed reads, {} sectors sent as silence ({}), {} ms, {}, last error: {}",
+            salvage.failed_reads,
+            salvage.unreadable_sectors,
+            describe_sector_runs(&salvage.silenced),
+            started.elapsed().as_millis(),
+            if filled.is_ok() { "kept" } else { "gave up" },
+            salvage.last_error
+        );
     }
+    filled?;
     Ok(ReadOutcome { pcm: salvage.pcm, unreadable_sectors: salvage.unreadable_sectors })
+}
+
+/// Sector numbers (ascending) as runs, for the log: `[5, 6, 7, 9]` is `"5-7, 9"`, and none is `"none"`.
+fn describe_sector_runs(sectors: &[i32]) -> String {
+    let runs = sectors.iter().fold(Vec::<(i32, i32)>::new(), |mut runs, &sector| {
+        match runs.last_mut() {
+            Some((_, end)) if *end + 1 == sector => *end = sector,
+            _ => runs.push((sector, sector)),
+        }
+        runs
+    });
+    if runs.is_empty() {
+        return "none".to_string();
+    }
+    runs.iter()
+        .map(|&(start, end)| if start == end { start.to_string() } else { format!("{start}-{end}") })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -298,6 +343,13 @@ mod tests {
         let mut reads = vec![];
         read_salvaging(0, 375, later(), &mut fake_drive(&[200], &mut reads)).unwrap();
         assert!(reads.len() < 30, "{} reads", reads.len());
+    }
+
+    #[test]
+    fn sector_runs_are_described_compactly() {
+        assert_eq!(describe_sector_runs(&[]), "none");
+        assert_eq!(describe_sector_runs(&[12]), "12");
+        assert_eq!(describe_sector_runs(&[5, 6, 7, 9, 20, 21]), "5-7, 9, 20-21");
     }
 
     #[test]

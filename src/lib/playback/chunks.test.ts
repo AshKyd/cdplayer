@@ -3,6 +3,7 @@ import type { Track } from "$lib/disc/types";
 import {
   chunkUrl,
   currentSpanIndex,
+  isTroubledRead,
   nextChunkSectorCount,
   startSectorForTime,
   type TrackSpan,
@@ -10,6 +11,20 @@ import {
 
 /** 1000 sectors, about 13.3 s. */
 const track: Track = { number: 2, first_sector: 500, last_sector: 1499, is_audio: true };
+
+describe("isTroubledRead", () => {
+  it("passes a normal 4x read of a 5 s chunk", () => {
+    expect(isTroubledRead({ readMs: 1300, sectorsRead: 375, unreadableSectors: 0 })).toBe(false);
+  });
+
+  it("flags a read slower than 2x real time", () => {
+    expect(isTroubledRead({ readMs: 2600, sectorsRead: 375, unreadableSectors: 0 })).toBe(true);
+  });
+
+  it("flags any unreadable sectors, however fast", () => {
+    expect(isTroubledRead({ readMs: 100, sectorsRead: 375, unreadableSectors: 1 })).toBe(true);
+  });
+});
 
 describe("startSectorForTime", () => {
   it("converts seconds to track-relative sectors", () => {

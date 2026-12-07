@@ -12,6 +12,7 @@ import { settings } from "$lib/settings/settings.svelte";
 import {
   chunkUrl,
   currentSpanIndex,
+  isTroubledRead,
   nextChunkSectorCount,
   startSectorForTime,
   trackSectorCount,
@@ -875,7 +876,12 @@ export class CDPlayer {
       // The bridge has already swapped sectors it couldn't read for silence, so playback carries on.
       const unreadableSectors = Number(response.headers.get(UNREADABLE_SECTORS_HEADER)) || 0;
       this.unreadableSectors += unreadableSectors;
-      if (isFirstChunk) this.#tellFirstAudio(track, cursorSector, body, { readMs: msSince(readStartedAt), unreadableSectors });
+      const readMs = msSince(readStartedAt);
+      // The first chunk has its own line (and its time includes spinning up).
+      if (isFirstChunk) this.#tellFirstAudio(track, cursorSector, body, { readMs, unreadableSectors });
+      else if (isTroubledRead({ readMs, sectorsRead, unreadableSectors })) {
+        this.#tellTroubledRead(track, cursorSector, sectorsRead, { readMs, unreadableSectors });
+      }
 
       // Record where this track starts on the timeline before its first chunk is scheduled.
       if (cursorSector === startSector) {
@@ -905,6 +911,28 @@ export class CDPlayer {
       ...read,
       sinceStartMs: msSince(this.#runStartedAt),
       opening: measureOpening({ channels: int16InterleavedToChannels(pcm), sampleRate: SAMPLE_RATE }),
+    });
+  }
+
+  /**
+   * Logs a chunk the drive struggled with (see `isTroubledRead`): sectors sent as silence, or a slow read that
+   * usually means retries over a scratch. Chunks are read up to `TARGET_LEAD_SECONDS` before they are heard, so
+   * the line says where in the track the chunk is and about how soon it plays, to match it with a skip heard later.
+   */
+  #tellTroubledRead(
+    track: Track,
+    startSector: number,
+    sectorsRead: number,
+    read: { readMs: number; unreadableSectors: number },
+  ): void {
+    // Measured before the chunk is appended: the audio ahead of it.
+    const playsInSeconds = Number(this.#handler.leadSeconds.toFixed(1));
+    this.#tell(read.unreadableSectors > 0 ? "Chunk had unreadable sectors, sent as silence" : "Chunk read was slow", {
+      track: track.number,
+      from: formatClock(startSector / SECTORS_PER_SECOND),
+      to: formatClock((startSector + sectorsRead) / SECTORS_PER_SECOND),
+      ...read,
+      playsInSeconds,
     });
   }
 
