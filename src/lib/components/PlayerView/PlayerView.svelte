@@ -23,6 +23,8 @@
     coverless?: boolean;
     /** Track rows to show in the playlist table. */
     rows?: TrackRow[];
+    /** Names the track list (a disc, a playlist). A new value resets the table's selection and scroll position. */
+    listKey?: string;
     /** 1-based row number of the current track. */
     currentTrackNumber?: number | null;
     /** Whether audio is sounding (shows pause button and drives the visualiser). */
@@ -90,6 +92,7 @@
     track = null,
     coverless = false,
     rows = [],
+    listKey = "",
     currentTrackNumber = null,
     playing = false,
     transportDisabled = false,
@@ -167,7 +170,7 @@
 
     {#if showPlaylist && hasPlaylist && playlistVisible}
       <section class="playlist-panel" transition:riseFade>
-        <TrackTable {rows} {currentTrackNumber} {playing} onplay={onplayrow} />
+        <TrackTable {rows} {listKey} {currentTrackNumber} {playing} onplay={onplayrow} />
       </section>
     {/if}
 

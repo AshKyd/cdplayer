@@ -194,6 +194,15 @@
           (track) => player.trackArtist(track),
         ),
   );
+  /**
+   * Names the list in `rows`, so the table only resets for a different list. Files: the first file's id, which a new
+   * disc or playlist replaces but adding files keeps. A CD: its tracks' start sectors, which tell discs apart.
+   */
+  const trackListKey = $derived(
+    filesMode
+      ? `files:${filePlayer.tracks[0]?.id ?? ""}`
+      : `cd:${player.tracks.map(({ first_sector }) => first_sector).join(",")}`,
+  );
   /** Number of the playing row in `rows`, from 1. */
   const currentRowNumber = $derived(
     filesMode ? (filePlayer.currentIndex === null ? null : filePlayer.currentIndex + 1) : player.trackNumber,
@@ -279,6 +288,7 @@
   track={currentTrack}
   coverless={filesMode}
   {rows}
+  listKey={trackListKey}
   currentTrackNumber={currentRowNumber}
   playing={isSounding}
   transportDisabled={isTransportDisabled}

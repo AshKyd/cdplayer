@@ -6,6 +6,8 @@
   interface Props {
     /** One row per track, in order. */
     rows: TrackRow[];
+    /** Names the list (a disc, a playlist). A new value redraws the table, clearing its selection and scroll position. */
+    listKey: string;
     /** Number of the track being played, marked in the first column. */
     currentTrackNumber: number | null;
     /** Whether that track is playing (a speaker) rather than paused. */
@@ -14,7 +16,7 @@
     onplay: (row: TrackRow) => void;
   }
 
-  let { rows, currentTrackNumber, playing, onplay }: Props = $props();
+  let { rows, listKey, currentTrackNumber, playing, onplay }: Props = $props();
 
   /** An unknown disc or untagged files have no artists; an empty column would only take width from the title. */
   const hasArtists = $derived(rows.some(({ artist }) => artist));
@@ -81,8 +83,11 @@
 
 <!-- A double-click on a row plays it; the keyboard equivalent (Enter) is handled by the table. -->
 <div class="tracks" role="presentation" ondblclick={handleDoubleClick}>
-  <!-- Keyed on the rows, so a new disc clears the selection and scroll position. -->
-  {#key rows}
+  <!--
+    Keyed on the list, not `rows`: `rows` is a new array whenever a name fills in (an MP3 disc's tags arrive one file
+    at a time), and redrawing on each would jump the scroll back to the top. A new disc still starts fresh.
+  -->
+  {#key listKey}
     <DetailsTable
       {rows}
       {columns}

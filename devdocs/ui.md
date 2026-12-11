@@ -60,7 +60,7 @@ When the disc is ejected the status becomes `noDisc`, so the table goes away and
   - All fade out (and are disabled) with no disc or while the metadata loads. Previous and Next also fade out when there is no track in that direction. Faded controls keep their space, so nothing moves.
   - Eject: `DiscEjector.eject()` ([eject.md](eject.md)). Fades in only while paused or stopped with a disc in the drive (`canEject()`), and is disabled while ejecting. It sits right of Next, or in Next's place when Next is faded out. It is positioned outside the flow, so Play stays centred.
 - `SeekBar` is akui's `Slider` in `range` mode: unfilled (`colour` and `afterColour` both `none`) with a `rect` scrubber. The bare track look comes from `src/lib/styles/bareSliderTrack.css` (class `bare-slider-track`), shared with `VolumeControl`: a track outlined by the inset glow. In dark mode a dark line can't be seen, so the track is tinted with the accent (the album's primary colour via `CoverAccent`, else the user's accent): a 12% fill, a 1px border all round at 35%, a 40% top line and a 20% bottom line. In light mode akui's glow can't be seen (its bottom line is white), so the track gets an 8% dark fill, a 40% dark top line and a 15% dark bottom line. It follows `positionSeconds` until dragged, then calls `player.seek()` on release.
-- The table is keyed on its rows, so a new disc clears the selection and scroll position.
+- The table is keyed on `listKey`, which names the list: a CD's track start sectors, or the first file's id. A new disc or playlist clears the selection and scroll position; names filling in (an MP3 disc's tags) and added files don't.
 - Notices (`InfoBox`): audio output interrupted, unreadable sectors played as silence, and a playback error.
 
 ## Limits
