@@ -1,12 +1,12 @@
 <!--
   The volume button's icon: a speaker with up to three sound waves, or a cross when muted.
   Paths are taken apart from bootstrap-icons' `volume-up` and `volume-mute` (MIT), so the speaker is drawn once and
-  never moves; only the waves and the cross come and go beside it.
+  never moves; only the waves and the cross change beside it.
 -->
 <script lang="ts">
   import { quadOut } from "svelte/easing";
-  import { fade, type TransitionConfig } from "svelte/transition";
-  import { volumeWaveCount } from "../volumeSteps";
+  import type { TransitionConfig } from "svelte/transition";
+  import { volumeWaveOpacity } from "../volumeSteps";
 
   interface Props {
     /** Output volume, 0 (muted) to 1 (full). */
@@ -15,9 +15,7 @@
 
   let { volume }: Props = $props();
 
-  const waveCount = $derived(volumeWaveCount(volume));
-
-  /** Sound waves, smallest (nearest the speaker) first. Each one shows from its own third of the volume range. */
+  /** Sound waves, smallest (nearest the speaker) first. Each one fades in across its own third of the volume range. */
   const WAVE_PATHS = [
     "M10.025 8a4.5 4.5 0 0 1-1.318 3.182L8 10.475A3.5 3.5 0 0 0 9.025 8c0-.966-.392-1.841-1.025-2.475l.707-.707A4.5 4.5 0 0 1 10.025 8",
     "M10.121 12.596A6.48 6.48 0 0 0 12.025 8a6.48 6.48 0 0 0-1.904-4.596l-.707.707A5.48 5.48 0 0 1 11.025 8a5.48 5.48 0 0 1-1.61 3.89z",
@@ -47,12 +45,11 @@
 -->
 <svg class="volume-icon" viewBox="0.85 1.33 13.33 13.33" fill="currentColor" aria-hidden="true">
   <path d={SPEAKER_PATH} />
+  <!-- No transition: the opacity follows the volume, so dragging the slider fades the waves in step with it. -->
   {#each WAVE_PATHS as wavePath, index (wavePath)}
-    {#if waveCount > index}
-      <path d={wavePath} transition:fade={{ duration: 150 }} />
-    {/if}
+    <path d={wavePath} opacity={volumeWaveOpacity(volume, index)} />
   {/each}
-  {#if waveCount === 0}
+  {#if volume <= 0}
     <path class="mute-cross" d={MUTE_CROSS_PATH} transition:zoomFade />
   {/if}
 </svg>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampVolume, volumeAfterWheel, volumeWaveCount } from "./volumeSteps";
+import { clampVolume, volumeAfterWheel, volumeWaveOpacity } from "./volumeSteps";
 
 describe("volumeAfterWheel", () => {
   it("turns the volume up on a positive deltaY (wheel up under macOS natural scrolling)", () => {
@@ -29,12 +29,24 @@ describe("clampVolume", () => {
   });
 });
 
-describe("volumeWaveCount", () => {
-  it("shows no waves when muted, then one per third", () => {
-    expect([0, 0.01, 0.33, 0.34, 0.66, 0.67, 1].map(volumeWaveCount)).toEqual([0, 1, 1, 2, 2, 3, 3]);
+describe("volumeWaveOpacity", () => {
+  /** Each wave's opacity, rounded to hundredths so floating-point noise doesn't fail the comparisons. */
+  const opacities = (volume: number) =>
+    [0, 1, 2].map((waveIndex) => Math.round(volumeWaveOpacity(volume, waveIndex) * 100) / 100);
+
+  it("hides every wave when muted and shows them all at full volume", () => {
+    expect(opacities(0)).toEqual([0, 0, 0]);
+    expect(opacities(1)).toEqual([1, 1, 1]);
   });
 
-  it("stays within 0 to 3 for out-of-range values", () => {
-    expect([-0.5, 1.5].map(volumeWaveCount)).toEqual([0, 3]);
+  it("fades each wave in across its own third of the range", () => {
+    expect(opacities(1 / 6)).toEqual([0.5, 0, 0]);
+    expect(opacities(0.5)).toEqual([1, 0.5, 0]);
+    expect(opacities(5 / 6)).toEqual([1, 1, 0.5]);
+  });
+
+  it("stays within 0 to 1 for out-of-range values", () => {
+    expect(opacities(-0.5)).toEqual([0, 0, 0]);
+    expect(opacities(1.5)).toEqual([1, 1, 1]);
   });
 });

@@ -28,5 +28,13 @@ export const volumeAfterWheel = (volume: number, { deltaY = 0, deltaMode = 0 }: 
   return clampVolume(volume + (pixels / PIXELS_PER_NOTCH) * VOLUME_PER_NOTCH);
 };
 
-/** Sound waves the volume icon shows: 0 when muted, then one per third of the range (1 up to 33%, 3 above 67%). */
-export const volumeWaveCount = (volume: number): number => Math.min(Math.max(Math.ceil(volume * 3), 0), 3);
+/** Sound waves in the volume icon. */
+export const VOLUME_WAVE_COUNT = 3;
+
+/**
+ * Opacity of one of the volume icon's waves (0 is nearest the speaker). Each wave owns a third of the range and fades
+ * in across it, so the waves follow the volume directly: at 50%, the first is solid, the second half faded, the third
+ * hidden.
+ */
+export const volumeWaveOpacity = (volume: number, waveIndex: number): number =>
+  Math.min(Math.max(volume * VOLUME_WAVE_COUNT - waveIndex, 0), 1);

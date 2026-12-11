@@ -82,7 +82,7 @@
 </script>
 
 <div class="volume" {@attach scrollToChangeVolume}>
-  <!-- Its own icon rather than akui's `icon`, so the waves can step in and out; `icon-only` keeps the icon button styling. -->
+  <!-- Its own icon rather than akui's `icon`, so the waves can fade with the volume; `icon-only` keeps the icon button styling. -->
   <Button
     variant="ghost"
     class="icon-only"
