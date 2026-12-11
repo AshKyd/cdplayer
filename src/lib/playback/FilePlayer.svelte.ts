@@ -1,4 +1,4 @@
-import { withTimeout } from "$lib/async/withTimeout";
+import { TimeoutError, withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
 import { keyValueDiscMetadataStore, type CachedFileMetadata, type DiscMetadataStore } from "$lib/files/discMetadataCache";
 import { pickTrackInfo, readFileTags, type FileTag } from "$lib/files/fileMetadata";
@@ -807,9 +807,29 @@ export class FilePlayer {
       return opened;
     };
 
+    /**
+     * An open or read that took too long pauses rather than failing the file: a slow disc is usually only slow,
+     * and skipping would lose the rest of the file. Pausing closes the file, and Play reopens it where it stopped.
+     * Returns `null`; other errors are passed on.
+     */
+    const pauseForSlowRead = (reason: unknown): null => {
+      if (!(reason instanceof TimeoutError)) throw reason;
+      if (isCancelled()) return null;
+      this.#tell("Paused: the file took too long to read", { file: index + 1, at: formatClock(decodedSeconds), error: reason.message });
+      void this.pause();
+      this.#onProblem({
+        variant: "warning",
+        title: `Paused ${track.title}`,
+        message: "The disc took too long to read. Press Play to try again.",
+        key: FILE_ERROR_KEY,
+      });
+      return null;
+    };
+
     try {
-      decoder = await openDecoder();
-      if (!decoder) return;
+      // A slow open leaves `decoder` null and the player paused; the loop reopens it on Play.
+      decoder = await openDecoder().catch(pauseForSlowRead);
+      if (isCancelled()) return;
 
       while (!isCancelled()) {
         // Wait while the lead is full, or paused (the lead isn't shrinking then).
@@ -831,12 +851,16 @@ export class FilePlayer {
             this.#pendingSeekSeconds = null;
             isFirstBuffer = true;
           }
-          decoder = await openDecoder();
-          if (!decoder) return;
+          decoder = await openDecoder().catch(pauseForSlowRead);
+          if (isCancelled()) return;
+          if (!decoder) continue;
         }
 
-        const buffer = await decoder.read();
+        const read = await decoder.read().then((buffer) => ({ buffer }), pauseForSlowRead);
         if (isCancelled()) return;
+        // Timed out and paused: the wait above closes the file until Play.
+        if (!read) continue;
+        const { buffer } = read;
 
         // A seek arrived during the read: that buffer is from the old position, so drop it and move there.
         if (this.#pendingSeekSeconds !== null) {

@@ -34,7 +34,7 @@ Keeps the app responsive when the drive, a disc, the audio device or the network
 - `CDPlayer` chunk read, 60 s (`chunkTimeoutMs`, `CHUNK_READ_TIMEOUT_MS` = watchdog + 15 s): playback stops with "the drive is not responding", then the drive is checked.
 - `CDPlayer` metadata lookup, 60 s (`metadataTimeoutMs`): the disc becomes playable with "Track N" titles.
 - `DiscWatcher` TOC check, 50 s (`tocTimeoutMs`, `TOC_CHECK_TIMEOUT_MS` = watchdog + 5 s): counts as no disc; the next check tries again.
-- `RustFileDecoder` open, 20 s (`openTimeoutMs`), and chunk read, 30 s (`chunkTimeoutMs`): the file is skipped with a toast.
+- `RustFileDecoder` open, 20 s (`openTimeoutMs`), and chunk read, 30 s (`chunkTimeoutMs`): `FilePlayer` pauses with a toast; Play carries on from the same point.
 - `FilePlayer` tags, 10 s per file (`tagsTimeoutMs`): the file keeps its name as its title. Metadata cache, 3 s: read the tags from the files instead.
 - `VolumeWatcher` listing, 10 s (`listTimeoutMs`): this check is skipped and the last list kept.
 - `VolumeFilesLoader` file listing, 20 s (`listFilesTimeoutMs`): the disc isn't loaded.

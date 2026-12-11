@@ -28,7 +28,7 @@ interface Options {
   chunkSeconds?: number;
   /** Longest opening the file may take. A stuck disc otherwise leaves the player loading for good. */
   openTimeoutMs?: number;
-  /** Longest one chunk read may take. Past it the read fails and the player skips the file. */
+  /** Longest one chunk read may take. Past it the read fails with a `TimeoutError`, and the player pauses. */
   chunkTimeoutMs?: number;
 }
 

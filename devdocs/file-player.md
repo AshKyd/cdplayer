@@ -36,7 +36,7 @@ Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist
 - A file that can't be opened is skipped and reported through `onProblem` as an error. If nothing at all can be played the player goes `idle`. The decoder's `onDamagedAudio` (Rust skipped damaged packets) is reported once per file as a warning.
 - File lengths (`FileTrack.durationSeconds`) are known once a file is opened.
 - Every step of playback is written to the debug log as one `[file-player]` line, with its details attached: see "Playback story" in [debug-log.md](debug-log.md). Files are named by their place in the playlist (from 1), not their path.
-- Nothing waits forever ([hang-protection.md](hang-protection.md)): opening a file and each chunk read have time limits in `RustFileDecoder`, so a stuck disc fails the file (skipped with a toast) instead of leaving the player `buffering`. The metadata cache gets 3 s before the tags are read from the files instead. If `resume()` finds the output won't start, the player stays `paused` with `interrupted` set, and carries on by itself if the output comes back.
+- Nothing waits forever ([hang-protection.md](hang-protection.md)): opening a file and each chunk read have time limits in `RustFileDecoder`. A `TimeoutError` pauses the player with a warning toast, instead of leaving it `buffering` or skipping the file. The file is closed while paused, and Play reopens it where the last good read ended. The metadata cache gets 3 s before the tags are read from the files instead. If `resume()` finds the output won't start, the player stays `paused` with `interrupted` set, and carries on by itself if the output comes back.
 
 ## Resuming
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TimeoutError } from "$lib/async/withTimeout";
 import type { FileDecoder } from "$lib/files/FileDecoder";
 import type { FileTag } from "$lib/files/fileMetadata";
 import type { Problem } from "$lib/notifications/notifications.svelte";
@@ -51,6 +52,8 @@ const setup = ({
   metadataStore = memoryDiscMetadataStore(),
   /** Files whose tag read never answers, like a file on a stuck disc. */
   stuckTagNames = [] as string[],
+  /** Files whose first decoder times out on its second read, like a slow disc. */
+  slowReadNames = [] as string[],
   nowPlaying = new NowPlayingStore(),
 } = {}) => {
   const problems: Problem[] = [];
@@ -83,6 +86,11 @@ const setup = ({
       opened.push(name);
       if (brokenNames.includes(name)) throw new Error("can't be decoded here");
       const decoder = fakeDecoder(piecesPerFile);
+      if (slowReadNames.includes(name) && opened.filter((openedName) => openedName === name).length === 1) {
+        const { read } = decoder;
+        let reads = 0;
+        decoder.read = () => (++reads === 2 ? Promise.reject(new TimeoutError("reading the file took too long")) : read());
+      }
       decoders.push(decoder);
       return decoder;
     },
@@ -469,6 +477,37 @@ describe("FilePlayer", () => {
       ]);
       expect(player.status).toBe("playing");
       expect(context.sources).toHaveLength(PIECES_PER_FILE);
+      player.destroy();
+    });
+
+    it("pauses on a read that takes too long, then carries on from there on Play", async () => {
+      const { player, opened, decoders, problems, flush } = setup({ slowReadNames: ["slow.mp3"] });
+
+      player.enqueue([file("slow.mp3"), file("next.mp3")]);
+      await flush();
+
+      expect(player.status).toBe("paused");
+      expect(player.currentIndex).toBe(0);
+      expect(problems).toEqual([
+        {
+          variant: "warning",
+          title: "Paused slow",
+          message: "The disc took too long to read. Press Play to try again.",
+          key: FILE_ERROR_KEY,
+        },
+      ]);
+      // Not skipped to the next file, and the slow one is closed while paused.
+      expect(opened).toEqual(["slow.mp3"]);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(decoders[0].closed).toBe(true);
+
+      await player.resume();
+      await vi.advanceTimersByTimeAsync(500);
+
+      // Reopened after the piece that was read.
+      expect(opened.slice(0, 2)).toEqual(["slow.mp3", "slow.mp3"]);
+      expect(decoders[1].seekedTo).toBe(PIECE_SECONDS);
+      expect(player.status).toBe("playing");
       player.destroy();
     });
 
