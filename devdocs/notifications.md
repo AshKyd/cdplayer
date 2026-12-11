@@ -1,12 +1,12 @@
 # Notifications
 
-Toasts in the bottom right corner, for problems that shouldn't stop the app. Built on the akui `NotificationArea`.
+Toasts above the controls bar, for problems that shouldn't stop the app. Built on the akui `NotificationArea`.
 
 ## Files
 
 - `src/lib/notifications/notifications.svelte.ts`: the `notifications` store and the `Problem` and `Notice` types.
-- `src/routes/+page.svelte`: renders `NotificationArea` from `notifications.items`, and `UpdateNotification` ([updates.md](updates.md)).
-- `src/lib/components/FadingNotificationArea/FadingNotificationArea.svelte`: wraps akui's `NotificationArea` so toasts fade in and out (200 ms, opacity only, kept with reduced motion). Takes a `Notifications` store, `position` and `label`.
+- `src/routes/+page.svelte`: renders a `FadingNotificationArea` for `notifications` in `PlayerView`'s `notices`, and `UpdateNotification` ([updates.md](updates.md)).
+- `src/lib/components/FadingNotificationArea/FadingNotificationArea.svelte`: wraps akui's `NotificationArea` so toasts fade in and out (200 ms, opacity only, kept with reduced motion). Takes a `Notifications` store, `position` (a window corner, or `inline`) and `label`.
 - `src/lib/components/FadingNotificationArea/fadeOut.ts`: `fadeOut(element)`, the fade out, and `NOTIFICATION_FADE_MS`.
 
 ## API
@@ -18,11 +18,11 @@ Toasts in the bottom right corner, for problems that shouldn't stop the app. Bui
 ## Behaviour
 
 - Each toast lasts 10 s, which is above akui's 5 s minimum. Every toast has a × button.
-- `notifications` (problems) shows bottom right. The update toast shows top right, from a second `Notifications` list owned by `UpdateNotification`, with its own `FadingNotificationArea`.
+- `notifications` (problems) shows `inline` in `PlayerView`'s `notices` stack, which floats just above the controls bar (and the scrubber), centred over the visualiser and playlist, below the page's `InfoBox` banners. The update toast shows top right, from a second `Notifications` list owned by `UpdateNotification`, with its own `FadingNotificationArea`.
 - `FadingNotificationArea` fades a toast in with a CSS animation. akui removes a card as soon as it leaves `items`, so on dismiss it first fades the card out (Web Animations API), then calls `dismiss(id)`. A second dismiss during the fade is ignored.
 - Used by `FilePlayer` (its `onProblem` option): a file that can't be played ("Couldn't play {name}") and a file with damaged audio, once per file. They use the keys `FILE_ERROR_KEY` and `DAMAGED_FILE_KEY`, so only one of each shows at a time: a disc that can't be read fails every file left in the playlist, and that shows one toast, not one per file.
 - Used by `UpdateNotification` (through `notifyUpdateOnLaunch`) for "Update available", with a "Download" button ([updates.md](updates.md)).
-- CD playback errors still use the page's `InfoBox` banner ("Playback stopped"), since they stop the player.
+- CD playback errors use an `InfoBox` banner ("Playback stopped") in the same stack. It stays until the next play, or until its × (`CDPlayer.dismissError()`).
 
 ## Limits
 

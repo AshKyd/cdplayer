@@ -290,6 +290,13 @@ export class CDPlayer {
     this.#nowPlaying.clear("cd");
   }
 
+  /** Hides the "Playback stopped" error. Only the message goes: the next play starts the same way either way. */
+  dismissError(): void {
+    if (!this.error) return;
+    this.#tell("Playback error dismissed", { error: this.error });
+    this.error = "";
+  }
+
   /** Looks at the drive now. Does nothing while audio is active. */
   checkDisc(): Promise<void> {
     return this.#watcher.checkNow();

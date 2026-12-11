@@ -69,7 +69,7 @@
     canEject?: boolean;
     /** The eject has been asked for and the drive hasn't answered yet. */
     ejecting?: boolean;
-    /** Optional status banners or hints shown above the track table. */
+    /** Status banners and toasts, floating above the controls bar over the visualiser and playlist. */
     notices?: Snippet;
     /** Optional overlay rendered above the player chrome inside the frame. */
     overlay?: Snippet;
@@ -166,8 +166,6 @@
     class:mac={macTitlebar}
     data-tauri-drag-region={macTitlebar ? "" : undefined}
   >
-    {@render notices?.()}
-
     {#if showPlaylist && hasPlaylist && playlistVisible}
       <section class="playlist-panel" transition:riseFade>
         <TrackTable {rows} {listKey} {currentTrackNumber} {playing} onplay={onplayrow} />
@@ -176,6 +174,10 @@
 
     <!-- Below the playlist, so it stays at the bottom edge of the window. -->
     <div class="controls-bar" class:plain={!visualiserEnabled}>
+      <!-- Floats just above the bar (and so the scrubber), over the visualiser and playlist, without moving them. -->
+      {#if notices}
+        <div class="notices">{@render notices()}</div>
+      {/if}
       <AppControls
         {metadata}
         {message}
@@ -280,6 +282,8 @@
 
   /* The bottom of the window is frosted glass, edge to edge, with a faint line along its top. */
   .controls-bar {
+    /* Anchors `.notices` above it. */
+    position: relative;
     /* Cancels chrome's side padding so the bar spans the window; its own padding keeps the controls in line with the playlist. */
     margin-inline: -1rem;
     padding-inline: 1rem;
@@ -288,6 +292,39 @@
     border-top: 1px solid color-mix(in srgb, var(--akui-fg) 10%, transparent);
     /* A soft halo in the bar's own colour (inherited by all its text) lifts the text off bright parts of the visualiser showing through the glass. */
     text-shadow: 0 0 3px color-mix(in oklch, var(--glass-colour) 70%, transparent);
+  }
+
+  /*
+   * Centred across the window, newest nearest the bar, so a problem is hard to miss. Empty space lets clicks
+   * through to the playlist; the cards themselves take them. Above the playlist panel, which has its own layer.
+   */
+  .notices {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 0.75rem);
+    translate: -50% 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: min(22rem, calc(100% - 2rem));
+    pointer-events: none;
+    text-shadow: none;
+  }
+
+  .notices > :global(*) {
+    pointer-events: auto;
+  }
+
+  /*
+   * A banner's tint is see-through (pink at 10–15% for an error), made for the page, not for floating over the
+   * playlist. Laid over a solid card colour with a shadow, like akui's toast cards, so the rows don't show through.
+   */
+  .notices > :global(.akui-infobox) {
+    background: linear-gradient(var(--box-bg), var(--box-bg)), var(--akui-bg-input);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.15),
+      var(--akui-shadow-m, 0 4px 12px rgba(0, 0, 0, 0.15));
   }
 
   /* Nothing is behind the bar without the visualiser, so drop the glass and its top line to blend with the page. */

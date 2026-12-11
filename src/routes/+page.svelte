@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { InfoBox, NotificationArea } from "svelte-akui";
+  import { InfoBox } from "svelte-akui";
+  import FadingNotificationArea from "$lib/components/FadingNotificationArea/FadingNotificationArea.svelte";
   import { onMount } from "svelte";
   import FileDrop from "$lib/components/FileDrop/FileDrop.svelte";
   import LastFmScrobbler from "$lib/components/LastFmScrobbler/LastFmScrobbler.svelte";
@@ -264,12 +265,6 @@
 <LastFmScrobbler />
 <CoverTheme coverUrl={filesMode ? undefined : player.metadata?.coverUrl} reading={!filesMode && isReadingDisc} />
 <FileDrop onfiles={(paths) => filePlayer.enqueue(paths)} />
-<NotificationArea
-  items={notifications.items}
-  onDismiss={(id) => notifications.dismiss(id)}
-  position="bottom-right"
-  label="Notifications"
-/>
 <!-- Only the main window checks on launch; the settings window checks when About is opened. -->
 <UpdateNotification
   enabled={settings.checkForUpdatesOnLaunch}
@@ -326,7 +321,9 @@
       </InfoBox>
     {/if}
     {#if !filesMode && player.error}
-      <InfoBox variant="error" title="Playback stopped">{player.error}</InfoBox>
+      <InfoBox variant="error" title="Playback stopped" onClose={() => player.dismissError()}>{player.error}</InfoBox>
     {/if}
+    <!-- Last, so the newest toast sits nearest the controls bar. -->
+    <FadingNotificationArea {notifications} position="inline" label="Notifications" />
   {/snippet}
 </PlayerView>

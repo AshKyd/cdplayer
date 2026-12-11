@@ -8,7 +8,8 @@
     notifications: Notifications;
     /** Accessible name for the region landmark. */
     label: string;
-    position: "bottom-right" | "bottom-left" | "top-right" | "top-left";
+    /** A window corner, or `inline` to sit in the page where it is placed. */
+    position: "bottom-right" | "bottom-left" | "top-right" | "top-left" | "inline";
   }
 
   let { notifications, label, position }: Props = $props();
@@ -37,7 +38,7 @@
 </div>
 
 <style>
-  /* No box of its own: the area inside is fixed to a corner of the window. */
+  /* No box of its own: the area inside is fixed to a corner, or laid out by the parent when inline. */
   .fading-notifications {
     display: contents;
   }
