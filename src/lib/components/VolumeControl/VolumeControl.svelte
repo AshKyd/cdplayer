@@ -3,7 +3,8 @@
   import { on } from "svelte/events";
   import { Button, Slider } from "svelte-akui";
   import "../../styles/bareSliderTrack.css";
-  import { clampVolume, volumeAfterWheel, volumeIconName, type VolumeWheel } from "./volumeSteps";
+  import VolumeIcon from "./VolumeIcon/VolumeIcon.svelte";
+  import { clampVolume, volumeAfterWheel } from "./volumeSteps";
 
   interface Props {
     /** Output volume, 0 (silent) to 1 (full). Scrolling over the button or slider changes it. */
@@ -43,7 +44,7 @@
       "wheel",
       (event) => {
         event.preventDefault();
-        volume = volumeAfterWheel(volume, event as WheelEvent & VolumeWheel);
+        volume = volumeAfterWheel(volume, event);
       },
       { passive: false },
     );
@@ -81,14 +82,16 @@
 </script>
 
 <div class="volume" {@attach scrollToChangeVolume}>
+  <!-- Its own icon rather than akui's `icon`, so the waves can step in and out; `icon-only` keeps the icon button styling. -->
   <Button
     variant="ghost"
-    icon={volumeIconName(volume)}
-    iconPosition="only"
+    class="icon-only"
     aria-label="Volume {percent}%"
     aria-expanded={open}
     onclick={() => (open ? close() : show())}
-  />
+  >
+    <VolumeIcon {volume} />
+  </Button>
   {#if open || closing}
     <!-- The close animation ends by unmounting it. Bubbled animations from inside (the slider) are ignored. -->
     <div
@@ -125,22 +128,6 @@
   .volume {
     position: relative;
     display: flex;
-  }
-
-  /*
-   * The volume icons are drawn small in their box (the speaker is 9 of 16 units tall, the gear fills all 16), so they
-   * read smaller than their neighbours. One scale for all three keeps the speaker the same size as the volume changes.
-   */
-  .volume > :global(.akui-btn .akui-icon) {
-    scale: 1.2;
-  }
-
-  /*
-   * `volume-up` and `volume-mute` draw the speaker at x 1–7 of 16, but `volume-down` centres itself and draws it at
-   * 3–9. Moving it 2 units left keeps the speaker still as the volume changes; only the waves or cross change beside it.
-   */
-  .volume > :global(.akui-btn .bi-volume-down) {
-    translate: -12.5% 0;
   }
 
   /* Opens upwards: the controls sit on the bottom edge of the window. */

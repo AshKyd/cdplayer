@@ -10,31 +10,23 @@ const PIXELS_PER_DELTA_MODE = [1, 33, 800];
 /** Keeps a volume inside 0 to 1, rounded to whole percent so repeated scrolls don't drift. */
 export const clampVolume = (volume: number): number => Math.round(Math.min(Math.max(volume, 0), 1) * 100) / 100;
 
-/** The parts of a `WheelEvent` the volume needs. `webkitDirectionInvertedFromDevice` is WebKit-only. */
+/** The parts of a `WheelEvent` the volume needs. */
 export interface VolumeWheel {
   deltaY?: number;
   deltaMode?: number;
-  /** True when the OS flips the delta (macOS natural scrolling), so `deltaY` is the opposite of the hand's movement. */
-  webkitDirectionInvertedFromDevice?: boolean;
 }
 
 /**
- * The volume after a wheel event. Moving the wheel or fingers up turns it up, whatever the OS scroll
- * direction setting: macOS natural scrolling flips `deltaY`, and WebKit reports that, so it is flipped back.
+ * The volume after a wheel event. A positive `deltaY` turns it up: on macOS, natural scrolling is on by default (for
+ * mice too), and it reports the wheel or fingers moving up as a positive `deltaY`. Browsers don't expose the user's
+ * scroll direction setting (only WebKit has `webkitDirectionInvertedFromDevice`, and it is being removed), so this is
+ * the macOS default for now. It will need revisiting for Windows and Linux, where wheel up is a negative `deltaY`.
  * Trackpads send many small deltas, so the change is proportional to the distance scrolled.
  */
-export const volumeAfterWheel = (
-  volume: number,
-  { deltaY = 0, deltaMode = 0, webkitDirectionInvertedFromDevice = false }: VolumeWheel,
-): number => {
-  // Negative is the hand moving up.
-  const handDelta = webkitDirectionInvertedFromDevice ? -deltaY : deltaY;
-  const pixels = handDelta * (PIXELS_PER_DELTA_MODE[deltaMode] ?? 1);
-  return clampVolume(volume - (pixels / PIXELS_PER_NOTCH) * VOLUME_PER_NOTCH);
+export const volumeAfterWheel = (volume: number, { deltaY = 0, deltaMode = 0 }: VolumeWheel): number => {
+  const pixels = deltaY * (PIXELS_PER_DELTA_MODE[deltaMode] ?? 1);
+  return clampVolume(volume + (pixels / PIXELS_PER_NOTCH) * VOLUME_PER_NOTCH);
 };
 
-/** The bootstrap icon for a volume: muted at 0, a quiet speaker below half, a loud one above. */
-export const volumeIconName = (volume: number): string => {
-  if (volume <= 0) return "volume-mute";
-  return volume < 0.5 ? "volume-down" : "volume-up";
-};
+/** Sound waves the volume icon shows: 0 when muted, then one per third of the range (1 up to 33%, 3 above 67%). */
+export const volumeWaveCount = (volume: number): number => Math.min(Math.max(Math.ceil(volume * 3), 0), 3);
