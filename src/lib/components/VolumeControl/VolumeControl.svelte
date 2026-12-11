@@ -127,6 +127,14 @@
     display: flex;
   }
 
+  /*
+   * The volume icons are drawn small in their box (the speaker is 9 of 16 units tall, the gear fills all 16), so they
+   * read smaller than their neighbours. One scale for all three keeps the speaker the same size as the volume changes.
+   */
+  .volume > :global(.akui-btn .akui-icon) {
+    scale: 1.2;
+  }
+
   /* Opens upwards: the controls sit on the bottom edge of the window. */
   .popover {
     --slider-length: 7rem;
