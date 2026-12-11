@@ -258,6 +258,8 @@
   }
 
   .player-chrome {
+    /* The space around the playlist: its sides, the gap to the controls bar below, and the top. */
+    --chrome-spacing: 1rem;
     /* Above the background visualiser. */
     position: relative;
     z-index: 1;
@@ -265,19 +267,22 @@
     flex-direction: column;
     /* Keeps the controls on the bottom edge when there is no track list. */
     justify-content: flex-end;
-    gap: 0.75rem;
+    gap: var(--chrome-spacing);
     height: 100vh;
     /* No bottom padding: the controls bar runs to the window's bottom edge. */
-    padding: 0.75rem 1rem 0;
+    padding: var(--chrome-spacing) var(--chrome-spacing) 0;
   }
 
   .player-chrome.contained {
     height: 100%;
   }
 
-  /* Leaves room for the traffic lights, which sit over the page when the title bar is an overlay. */
+  /*
+   * Leaves room for the traffic lights, which sit over the page when the title bar is an overlay, plus a little
+   * extra so the playlist doesn't crowd them (issue #3).
+   */
   .player-chrome.mac {
-    padding-top: 1.75rem;
+    padding-top: 2.25rem;
   }
 
   /* The bottom of the window is frosted glass, edge to edge, with a faint line along its top. */
@@ -285,8 +290,8 @@
     /* Anchors `.notices` above it. */
     position: relative;
     /* Cancels chrome's side padding so the bar spans the window; its own padding keeps the controls in line with the playlist. */
-    margin-inline: -1rem;
-    padding-inline: 1rem;
+    margin-inline: calc(-1 * var(--chrome-spacing));
+    padding-inline: var(--chrome-spacing);
     background: color-mix(in oklch, var(--glass-colour) var(--glass-bar-tint), transparent);
     backdrop-filter: var(--glass-backdrop-filter);
     border-top: 1px solid color-mix(in srgb, var(--akui-fg) 10%, transparent);
