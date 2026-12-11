@@ -135,6 +135,14 @@
     scale: 1.2;
   }
 
+  /*
+   * `volume-up` and `volume-mute` draw the speaker at x 1–7 of 16, but `volume-down` centres itself and draws it at
+   * 3–9. Moving it 2 units left keeps the speaker still as the volume changes; only the waves or cross change beside it.
+   */
+  .volume > :global(.akui-btn .bi-volume-down) {
+    translate: -12.5% 0;
+  }
+
   /* Opens upwards: the controls sit on the bottom edge of the window. */
   .popover {
     --slider-length: 7rem;
