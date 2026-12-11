@@ -5,11 +5,16 @@ use super::resampler::Resampler;
 use std::{fs::File, path::Path};
 use symphonia::core::{
     codecs::audio::{AudioDecoder, AudioDecoderOptions},
-    errors::Error,
-    formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
+    errors::{Error, SeekErrorKind},
+    formats::{
+        FormatOptions, FormatReader, SeekMode, SeekTo, TrackType,
+        probe::Hint,
+        well_known::{FORMAT_ID_MP1, FORMAT_ID_MP2, FORMAT_ID_MP3},
+    },
     io::MediaSourceStream,
     meta::MetadataOptions,
-    units::Timestamp,
+    packet::Packet,
+    units::{Duration, Timestamp},
 };
 
 /// Everything is delivered at this rate, which is what the Web Audio context runs at.
@@ -33,6 +38,14 @@ pub struct FileSession {
     reached_end: bool,
     /// Packets that couldn't be decoded since the last read, reported to the caller.
     decode_errors: u32,
+    /// Whether the file is MPEG audio (mp1/mp2/mp3), the only reader whose coarse seek estimates timestamps.
+    is_mpeg_audio: bool,
+    /// Encoder padding at the end of the file (from the LAME tag), in track ticks.
+    end_padding: Duration,
+    /// Set after a coarse mp3 seek: packet timestamps are estimates, so the reader's end trim can't be trusted.
+    estimated_timestamps: bool,
+    /// While `estimated_timestamps`, the packet read one ahead, to know which packet is really the last.
+    held_packet: Option<Packet>,
     scratch: Vec<f32>,
     stereo: Vec<f32>,
     pub duration_seconds: f64,
@@ -103,7 +116,8 @@ impl FileSession {
             .probe(&hint, stream, FormatOptions::default(), MetadataOptions::default())
             .map_err(|error| format!("unsupported file: {error}"))?;
 
-        let (track_id, time_base_seconds, duration_seconds, decoder) = {
+        let is_mpeg_audio = [FORMAT_ID_MP1, FORMAT_ID_MP2, FORMAT_ID_MP3].contains(&format.format_info().format);
+        let (track_id, time_base_seconds, duration_seconds, end_padding, decoder) = {
             let track = format.default_track(TrackType::Audio).ok_or("the file has no audio")?;
             let params = track
                 .codec_params
@@ -122,7 +136,8 @@ impl FileSession {
             let decoder = super::codecs::registry()
                 .make_audio_decoder(params, &AudioDecoderOptions::default())
                 .map_err(|error| format!("unsupported audio format: {error}"))?;
-            (track.id, time_base_seconds, duration_seconds, decoder)
+            let end_padding = Duration::from(track.padding.unwrap_or(0));
+            (track.id, time_base_seconds, duration_seconds, end_padding, decoder)
         };
 
         Ok(Self {
@@ -136,6 +151,10 @@ impl FileSession {
             required_ts: None,
             reached_end: false,
             decode_errors: 0,
+            is_mpeg_audio,
+            end_padding,
+            estimated_timestamps: false,
+            held_packet: None,
             scratch: Vec::new(),
             stereo: Vec::new(),
             duration_seconds,
@@ -159,14 +178,16 @@ impl FileSession {
         Ok(Chunk { frames, decode_errors: std::mem::take(&mut self.decode_errors) })
     }
 
-    /// Moves to output frame `start_frame`. The container can only land on a packet at or before it, so the
-    /// audio between is decoded and dropped (`required_ts`).
+    /// Moves to output frame `start_frame`. The container lands on a packet at or before it, so the audio
+    /// between is decoded and dropped (`required_ts`). In an mp3 the packet timestamps after a seek are
+    /// estimated (see below), so "frame-exact" holds for CBR only.
     fn seek(&mut self, start_frame: u64) -> Result<(), String> {
         self.pending.clear();
         self.position_frames = start_frame;
         self.required_ts = None;
         self.reached_end = false;
         self.decode_errors = 0;
+        self.held_packet = None;
         if let Some(resampler) = self.resampler.as_mut() {
             resampler.reset();
         }
@@ -174,7 +195,33 @@ impl FileSession {
         // In the track's own ticks, rounded, so a seek to a source frame boundary lands exactly on it.
         let seconds = start_frame as f64 / f64::from(OUTPUT_RATE);
         let ts = Timestamp::new((seconds / self.time_base_seconds).round() as i64);
-        match self.format.seek(SeekMode::Accurate, SeekTo::Timestamp { ts, track_id: self.track_id }) {
+        let track_id = self.track_id;
+        let target = || SeekTo::Timestamp { ts, track_id };
+
+        // Coarse, because an accurate mp3 or ADTS seek reads every frame from the start of the file (backwards)
+        // or from the current position (forwards): most of an 8-minute mp3 on a 4x disc takes over 30 s. A
+        // coarse mp3 seek jumps to the estimated byte position instead, exact for CBR, a second or two out for
+        // VBR. Every other reader ignores the mode. Coarse needs the file's length and duration; without them
+        // it is refused, and the accurate scan is the only way.
+        let started = std::time::Instant::now();
+        let (seeked, coarse) = match self.format.seek(SeekMode::Coarse, target()) {
+            Err(Error::SeekError(SeekErrorKind::Unseekable)) => {
+                log::debug!("[file-decoder] coarse seek refused, seeking accurately");
+                (self.format.seek(SeekMode::Accurate, target()), false)
+            }
+            result => (result, true),
+        };
+        self.estimated_timestamps = coarse && self.is_mpeg_audio && seeked.is_ok();
+        log::debug!(
+            "[file-decoder] seek to {seconds:.2} s -> {} in {} ms",
+            match &seeked {
+                Ok(seeked) => format!("ts {} (asked {})", seeked.actual_ts.get(), seeked.required_ts.get()),
+                Err(error) => error.to_string(),
+            },
+            started.elapsed().as_millis()
+        );
+
+        match seeked {
             Ok(seeked) => {
                 self.decoder.reset();
                 self.required_ts = Some(seeked.required_ts.get());
@@ -191,13 +238,8 @@ impl FileSession {
 
     /// Decodes one packet into `pending`, or marks the end of the file.
     fn decode_next_packet(&mut self) -> Result<(), String> {
-        let packet = match self.format.next_packet() {
-            Ok(Some(packet)) => packet,
-            Ok(None) | Err(Error::ResetRequired) => return Ok(self.finish_stream()),
-            Err(Error::IoError(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
-                return Ok(self.finish_stream());
-            }
-            Err(error) => return Err(format!("can't read the file: {error}")),
+        let Some(packet) = self.next_packet()? else {
+            return Ok(self.finish_stream());
         };
         if packet.track_id != self.track_id {
             return Ok(());
@@ -247,12 +289,55 @@ impl FileSession {
         Ok(())
     }
 
+    // ---- Packets ----
+
+    /// The reader's next packet, or `None` at the end of the file.
+    fn read_packet(&mut self) -> Result<Option<Packet>, String> {
+        match self.format.next_packet() {
+            Ok(packet) => Ok(packet),
+            Err(Error::ResetRequired) => Ok(None),
+            Err(Error::IoError(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(error) => Err(format!("can't read the file: {error}")),
+        }
+    }
+
+    /// The next packet to decode.
+    ///
+    /// After a coarse mp3 seek the reader's timestamps are estimates. Its end trim cuts everything it thinks is
+    /// past the file's frame count, so a late estimate would cut the end of the track off (and an early one
+    /// keep the padding). So here the reader is read one packet ahead, every packet is untrimmed, and only the
+    /// real last packet is trimmed, by the encoder padding from the LAME tag. Padding longer than one packet
+    /// (rare) leaves a few milliseconds of silence.
+    fn next_packet(&mut self) -> Result<Option<Packet>, String> {
+        if !self.estimated_timestamps {
+            return self.read_packet();
+        }
+        let current = match self.held_packet.take() {
+            Some(packet) => Some(packet),
+            None => self.read_packet()?,
+        };
+        let Some(current) = current else {
+            return Ok(None);
+        };
+        self.held_packet = self.read_packet()?;
+        let trim_end = if self.held_packet.is_none() { self.end_padding } else { Duration::ZERO };
+        Ok(Some(with_end_trim(current, trim_end)))
+    }
+
     fn finish_stream(&mut self) {
         self.reached_end = true;
         if let Some(resampler) = self.resampler.as_mut() {
             resampler.finish(&mut self.pending);
         }
     }
+}
+
+/// `packet` with its end trim replaced by `trim_end` (capped to what the packet decodes to).
+fn with_end_trim(mut packet: Packet, trim_end: Duration) -> Packet {
+    let untrimmed = packet.block_dur().saturating_sub(packet.trim_start);
+    packet.trim_end = trim_end.min(untrimmed);
+    packet.dur = untrimmed.saturating_sub(packet.trim_end);
+    packet
 }
 
 /// Converts interleaved audio of any channel count to interleaved stereo. Mono is doubled; more than two
@@ -418,6 +503,22 @@ mod tests {
         let path = std::env::temp_dir().join(format!("cdplayer-test-{}-not-audio.wav", std::process::id()));
         std::fs::write(&path, b"this is not a wav file at all").unwrap();
         assert!(FileSession::open(&path, true).is_err());
+    }
+
+    #[test]
+    fn replaces_a_packets_end_trim() {
+        let mut packet = Packet::new(0, Timestamp::new(0), Duration::from(1152u32), vec![0u8; 4]);
+        packet.trim_end = Duration::from(1152u32);
+        packet.dur = Duration::from(0u32);
+
+        let untrimmed = with_end_trim(packet, Duration::ZERO);
+        assert_eq!((untrimmed.trim_end.get(), untrimmed.dur.get()), (0, 1152));
+
+        let padded = with_end_trim(untrimmed, Duration::from(500u32));
+        assert_eq!((padded.trim_end.get(), padded.dur.get()), (500, 652));
+
+        let capped = with_end_trim(padded, Duration::from(5000u32));
+        assert_eq!((capped.trim_end.get(), capped.dur.get()), (1152, 0));
     }
 
     #[test]

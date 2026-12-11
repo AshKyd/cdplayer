@@ -25,7 +25,8 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 
 - With read-ahead on, the OS reads a megabyte or more ahead in one burst, and the drive idles long enough to spin down before the next. With it off, each chunk reaches the drive as asked.
 - `openRustFileDecoder` asks for `LOCAL_FILE_CHUNK_SECONDS` (2 s) chunks, or `chunkSeconds` (capped at `MAX_CHUNK_SECONDS`, 10 s). Both sizes are in `src/lib/playback/buffering.ts`. Files on a disc use `DISC_FILE_CHUNK_SECONDS` (10 s): even slowed down, the drive reads far faster than an MP3 plays, so it waits between reads, and each read after a wait can start with an audible seek. Larger reads mean fewer seeks.
-- A read that starts where the last one ended just decodes on. Any other `start` seeks first: `FormatReader::seek` to the track timestamp, decoder reset, then packets before the target are decoded and dropped so the chunk starts on the exact frame (rounded to the file's own time base).
+- A read that starts where the last one ended just decodes on. Any other `start` seeks first: `FormatReader::seek` to the track timestamp, decoder reset, then packets before the target are decoded and dropped so the chunk starts on the target frame (rounded to the file's own time base).
+- Seeks use `SeekMode::Coarse`. Only the mp3 reader treats it differently: it jumps to the estimated byte position (target ÷ duration × audio bytes) instead of reading every frame header from the start or the current position, which on a disc took longer than `chunkTimeoutMs`. If the file has no duration, Coarse is refused and the seek falls back to `SeekMode::Accurate`. Each seek is logged with its result and time.
 - Gapless: symphonia trims encoder delay and padding itself (the mp3 decoder applies `trim_start`/`trim_end` from the LAME tag), so the end of one file joins the next.
 - Channels: mono is doubled; more than two channels keep the front left and right only.
 - Sample rates other than 44.1 kHz go through `Resampler`. It keeps state between packets and is reset on a seek. A rate that reduces to a ratio with a numerator over 4096 is refused.
@@ -40,6 +41,10 @@ This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, 
 - No cover art: pictures are not sent by `get_metadata`.
 - No tags from WAV files: symphonia 0.6.1 reads a WAV's RIFF `INFO` tags but drops them (`symphonia-format-riff` `wave/mod.rs`), so only an ID3v2 tag in front of the file comes through.
 - Surround files are not downmixed properly (see above).
-- Seeking in an mp3 without a Xing/VBRI table, or a flac without a seek table, builds an index as it goes (every 1 s of audio), so the first far seek can scan the file.
+- After a seek in a VBR mp3, timestamps are estimates, so playback can be a second or two off the progress bar. CBR mp3s are exact.
+- symphonia's mp3 reader trims every packet it thinks is past the end, which with estimated timestamps would cut off the end of the track. So after a coarse mp3 seek, `FileSession::next_packet` reads one packet ahead, clears each packet's `trim_end`, and trims only the real last packet by the LAME tag's padding. Padding longer than one packet leaves a few milliseconds of silence.
+- Raw ADTS AAC (`.aac`) still reads every frame header up to the target: symphonia's ADTS reader has no coarse mode. AAC in m4a/mp4 is not affected.
+- An mka without cues reads forward to the target the same way.
+- FLAC and Ogg seek by binary search, m4a and mka (with cues) use their indexes, and WAV, AIFF and CAF calculate the position.
 - Files are opened by any path the page gives, checked only for being a file with an audio extension.
 - The Rust code was written without a compiler to hand: run `cargo test` in `src-tauri`.
