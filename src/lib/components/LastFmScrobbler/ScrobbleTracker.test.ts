@@ -5,6 +5,8 @@ import { ScrobbleTracker, type PlaybackSnapshot } from "./ScrobbleTracker";
 const playing: PlaybackSnapshot = {
   isSounding: true,
   isActive: true,
+  key: "cd:1",
+  isIdentified: true,
   trackNumber: 1,
   title: "Song",
   artist: "Band",
@@ -16,12 +18,12 @@ const playing: PlaybackSnapshot = {
 const setup = () => {
   const nowPlaying: LastFmTrack[] = [];
   const scrobbles: Array<{ track: LastFmTrack; startedAtSeconds: number }> = [];
-  const ignored: number[] = [];
+  const ignored: string[] = [];
   let nowMs = 1_000_000;
   const tracker = new ScrobbleTracker({
     onNowPlaying: (track) => nowPlaying.push(track),
     onScrobble: (track, startedAtSeconds) => scrobbles.push({ track, startedAtSeconds }),
-    onIgnored: (trackNumber) => ignored.push(trackNumber),
+    onIgnored: (key) => ignored.push(key),
     now: () => nowMs,
   });
   /** Plays on from the current position, one second per step, up to `toSeconds`. */
@@ -89,7 +91,7 @@ describe("ScrobbleTracker", () => {
 
   it("treats a different track as a new play", () => {
     context.playTo(150);
-    context.playTo(5, { trackNumber: 2, title: "Next" });
+    context.playTo(5, { key: "cd:2", trackNumber: 2, title: "Next" });
     expect(context.nowPlaying.map(({ title }) => title)).toEqual(["Song", "Next"]);
     expect(context.scrobbles).toHaveLength(1);
   });
@@ -103,7 +105,7 @@ describe("ScrobbleTracker", () => {
 
   it("forgets the play when playback stops", () => {
     context.playTo(150);
-    context.tracker.update({ ...playing, isActive: false, trackNumber: null });
+    context.tracker.update({ ...playing, isActive: false, key: null });
     context.playTo(5);
     expect(context.nowPlaying).toHaveLength(2);
   });
@@ -112,6 +114,20 @@ describe("ScrobbleTracker", () => {
     context.playTo(150, { artist: "" });
     expect(context.nowPlaying).toEqual([]);
     expect(context.scrobbles).toEqual([]);
-    expect(context.ignored).toEqual([1]);
+    expect(context.ignored).toEqual(["cd:1"]);
+  });
+
+  it("ignores unidentified tracks, such as a file titled by its name", () => {
+    context.playTo(150, { key: "/Volumes/MP3/01.mp3", isIdentified: false, title: "01" });
+    expect(context.nowPlaying).toEqual([]);
+    expect(context.scrobbles).toEqual([]);
+    expect(context.ignored).toEqual(["/Volumes/MP3/01.mp3"]);
+  });
+
+  it("scrobbles a tagged file, telling files apart by path", () => {
+    const file = { key: "/Volumes/MP3/01.mp3", trackNumber: 0, title: "Intro" };
+    context.playTo(150, file);
+    context.playTo(150, { ...file, key: "/Volumes/MP3/02.mp3", title: "Outro" });
+    expect(context.scrobbles.map(({ track }) => track.title)).toEqual(["Intro", "Outro"]);
   });
 });

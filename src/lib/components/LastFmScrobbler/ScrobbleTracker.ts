@@ -1,17 +1,22 @@
 import type { LastFmTrack } from "$lib/lastfm/lastFmClient";
-import type { CDPlayer } from "$lib/playback/CDPlayer.svelte";
+import type { NowPlayingStore } from "$lib/nowPlaying/nowPlaying.svelte";
 import { isPlaybackActive } from "$lib/playback/playerMachine";
 
-/** What the tracker needs to know about the player at one moment. */
+/** What the tracker needs to know about playback at one moment. */
 export interface PlaybackSnapshot {
   /** Sound is coming out now (not paused, stopped, or still loading). */
   isSounding: boolean;
   /** A track is queued or playing, even if paused. */
   isActive: boolean;
-  trackNumber: number | null;
+  /** Tells one track from another (a file's path, or `cd:<number>`). `null` with no track. */
+  key: string | null;
+  /** The title and artist are real metadata, not stand-ins such as "Track 3" or a file name. */
+  isIdentified: boolean;
   title: string;
   artist: string;
   album: string;
+  /** Position on the album; 0 when unknown. */
+  trackNumber: number;
   positionSeconds: number;
   durationSeconds: number;
 }
@@ -20,7 +25,7 @@ interface Options {
   onNowPlaying: (track: LastFmTrack) => void;
   onScrobble: (track: LastFmTrack, startedAtSeconds: number) => void;
   /** Called once per track that is playing but can't be sent, with why. */
-  onIgnored?: (trackNumber: number, reason: string) => void;
+  onIgnored?: (key: string, reason: string) => void;
   /** Milliseconds since the Unix epoch. Tests pass a fake. */
   now?: () => number;
 }
@@ -41,7 +46,7 @@ const MAX_LISTENING_STEP_SECONDS = 2;
 const RESTART_JUMP_SECONDS = 2;
 
 interface Play {
-  trackNumber: number;
+  key: string;
   startedAtSeconds: number;
   lastPositionSeconds: number;
   listenedSeconds: number;
@@ -50,13 +55,13 @@ interface Play {
 }
 
 /**
- * Decides when to tell Last.fm what is playing. Feed it the player's state on every change and it calls
+ * Decides when to tell Last.fm what is playing. Feed it the playback state on every change and it calls
  * `onNowPlaying` when a track starts sounding, and `onScrobble` once the track has been listened to for long
  * enough, following Last.fm's rules: the track is over 30 s long, and half of it (or 4 minutes) has played.
  *
  * Listening time is added up from forward movement in the track's position, so seeking ahead doesn't count
  * as listening and pausing doesn't count at all. Each play is scrobbled once; starting the track over after
- * it was scrobbled is a new play.
+ * it was scrobbled is a new play. Tracks are told apart by `key`, so a disc track and a file never mix up.
  */
 export class ScrobbleTracker {
   #onNowPlaying: Options["onNowPlaying"];
@@ -65,7 +70,7 @@ export class ScrobbleTracker {
   #now: () => number;
   #play: Play | null = null;
   /** The track already reported as ignored, so it is said once rather than every frame. */
-  #ignoredTrackNumber: number | null = null;
+  #ignoredKey: string | null = null;
 
   constructor({ onNowPlaying, onScrobble, onIgnored = () => {}, now = () => Date.now() }: Options) {
     this.#onNowPlaying = onNowPlaying;
@@ -75,38 +80,34 @@ export class ScrobbleTracker {
   }
 
   update(snapshot: PlaybackSnapshot): void {
-    const { isActive, isSounding, trackNumber, artist, title, positionSeconds, durationSeconds } = snapshot;
+    const { isActive, isSounding, key, isIdentified, artist, title, album, trackNumber, positionSeconds, durationSeconds } =
+      snapshot;
 
-    // Nothing active, or nothing Last.fm could use (no artist means the disc wasn't found on MusicBrainz).
-    if (!isActive || trackNumber === null) {
+    // Nothing active, so any play in progress is over.
+    if (!isActive || key === null) {
       this.#play = null;
-      this.#ignoredTrackNumber = null;
+      this.#ignoredKey = null;
       return;
     }
-    if (!artist || !title) {
+    // Stand-in names ("Track 3", a file name) or no artist: nothing Last.fm should get.
+    if (!isIdentified || !artist || !title) {
       this.#play = null;
-      if (this.#ignoredTrackNumber !== trackNumber) {
-        this.#ignoredTrackNumber = trackNumber;
-        this.#onIgnored(trackNumber, "no artist or title (the disc wasn't found on MusicBrainz, or lookups are off)");
+      if (this.#ignoredKey !== key) {
+        this.#ignoredKey = key;
+        this.#onIgnored(key, "not identified (the disc wasn't found, lookups are off, or the file has no title or artist tag)");
       }
       return;
     }
-    this.#ignoredTrackNumber = null;
+    this.#ignoredKey = null;
 
-    const track: LastFmTrack = {
-      artist,
-      title,
-      album: snapshot.album,
-      durationSeconds,
-      trackNumber,
-    };
+    const track: LastFmTrack = { artist, title, album, durationSeconds, trackNumber };
 
     // A different track, or this one started over after it was already counted.
     const play = this.#play;
     const isRestart = play && play.isScrobbled && positionSeconds < play.lastPositionSeconds - RESTART_JUMP_SECONDS;
-    if (!play || play.trackNumber !== trackNumber || isRestart) {
+    if (!play || play.key !== key || isRestart) {
       this.#play = {
-        trackNumber,
+        key,
         startedAtSeconds: this.#now() / 1000 - positionSeconds,
         lastPositionSeconds: positionSeconds,
         listenedSeconds: 0,
@@ -135,18 +136,16 @@ export class ScrobbleTracker {
   }
 }
 
-/** What `ScrobbleTracker.update()` needs, read from the player. */
-export const playbackSnapshot = (player: CDPlayer): PlaybackSnapshot => {
-  const [current] = player.queue;
-  return {
-    isSounding: player.status === "playing",
-    isActive: isPlaybackActive(player.status),
-    trackNumber: current?.number ?? null,
-    title: current ? player.trackTitle(current) : "",
-    artist: current ? player.trackArtist(current) : "",
-    // Without metadata `trackTitle()` is "Track N"; the artist check above keeps those from being sent.
-    album: player.metadata?.album ?? "",
-    positionSeconds: player.positionSeconds,
-    durationSeconds: player.durationSeconds,
-  };
-};
+/** What `ScrobbleTracker.update()` needs, read from the now playing store, whichever player is showing. */
+export const playbackSnapshot = ({ track, playback }: Pick<NowPlayingStore, "track" | "playback">): PlaybackSnapshot => ({
+  isSounding: playback.status === "playing",
+  isActive: isPlaybackActive(playback.status),
+  key: track?.key ?? null,
+  isIdentified: track?.isIdentified ?? false,
+  title: track?.title ?? "",
+  artist: track?.artist ?? "",
+  album: track?.album ?? "",
+  trackNumber: track?.trackNumber ?? 0,
+  positionSeconds: playback.positionSeconds,
+  durationSeconds: playback.durationSeconds,
+});

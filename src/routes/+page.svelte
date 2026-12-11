@@ -4,7 +4,8 @@
   import FileDrop from "$lib/components/FileDrop/FileDrop.svelte";
   import LastFmScrobbler from "$lib/components/LastFmScrobbler/LastFmScrobbler.svelte";
   import NowPlaying from "$lib/components/NowPlaying/NowPlaying.svelte";
-  import { fileNowPlayingState, nowPlayingControls, nowPlayingState } from "$lib/components/NowPlaying/NowPlayingBridge";
+  import { nowPlayingControls } from "$lib/components/NowPlaying/NowPlayingBridge";
+  import { nowPlaying } from "$lib/nowPlaying/nowPlaying.svelte";
   import PlayerView from "$lib/components/PlayerView/PlayerView.svelte";
   import { toFileTrackRows, toTrackRows } from "$lib/components/TrackTable/trackRows";
   import { CDPlayer } from "$lib/playback/CDPlayer.svelte";
@@ -197,27 +198,13 @@
   const currentRowNumber = $derived(
     filesMode ? (filePlayer.currentIndex === null ? null : filePlayer.currentIndex + 1) : player.trackNumber,
   );
-  const canNext = $derived(
-    filesMode
-      ? filePlayer.currentIndex !== null && filePlayer.currentIndex < filePlayer.tracks.length - 1
-      : player.queue.length > 1,
-  );
   /**
    * The track being played, shown in the album header in place of the album. Missing parts drop out of the
    * header; a file with no title tag is titled by its file name.
    */
   const currentTrack = $derived.by(() => {
-    if (filesMode) {
-      const { current } = filePlayer;
-      return current ? { title: current.title, artist: current.artist ?? "", year: current.year ?? "" } : null;
-    }
-    const track = player.tracks.find(({ number }) => number === player.trackNumber);
-    if (!track?.is_audio) return null;
-    return {
-      title: player.trackTitle(track),
-      artist: player.trackArtist(track),
-      year: player.metadata?.year ?? "",
-    };
+    const { track } = nowPlaying;
+    return track ? { title: track.title, artist: track.artist, year: track.year } : null;
   });
   /** True while the disc is being read or looked up. */
   const isReadingDisc = $derived(player.status === "loadingMetadata" || (player.status === "noDisc" && player.readingDisc));
@@ -263,12 +250,9 @@
   );
 </script>
 
-<NowPlaying
-  nowPlaying={filesMode ? fileNowPlayingState(filePlayer) : nowPlayingState(player)}
-  controls={mediaKeyControls}
-/>
-<!-- Dropped files have no artist, which Last.fm needs, so only the disc is scrobbled. -->
-<LastFmScrobbler {player} />
+<!-- Both read the now playing store, so they follow whichever player is showing. -->
+<NowPlaying controls={mediaKeyControls} />
+<LastFmScrobbler />
 <CoverTheme coverUrl={filesMode ? undefined : player.metadata?.coverUrl} reading={!filesMode && isReadingDisc} />
 <FileDrop onfiles={(paths) => filePlayer.enqueue(paths)} />
 <NotificationArea
@@ -299,9 +283,9 @@
   playing={isSounding}
   transportDisabled={isTransportDisabled}
   canPrevious={isActive}
-  {canNext}
-  positionSeconds={active.positionSeconds}
-  durationSeconds={active.durationSeconds}
+  canNext={nowPlaying.playback.canNext}
+  positionSeconds={nowPlaying.playback.positionSeconds}
+  durationSeconds={nowPlaying.playback.durationSeconds}
   seekDisabled={isTransportDisabled || !isActive}
   showPlaylist={!isNothingToShow}
   bind:playlistVisible

@@ -1,5 +1,5 @@
 import type { CDPlayer } from "$lib/playback/CDPlayer.svelte";
-import type { FilePlayer } from "$lib/playback/FilePlayer.svelte";
+import type { NowPlayingStore } from "$lib/nowPlaying/nowPlaying.svelte";
 import { isPlaybackActive, type PlayerStatus } from "$lib/playback/playerMachine";
 import { createSilentAudio } from "./silentAudio";
 
@@ -156,31 +156,16 @@ export class NowPlayingBridge {
   }
 }
 
-/** What `NowPlayingBridge.update()` needs, read from the player. */
-export const nowPlayingState = (player: CDPlayer): NowPlayingState => {
-  const [current] = player.queue;
-  return {
-    status: player.status,
-    title: current ? player.trackTitle(current) : "",
-    artist: current ? player.trackArtist(current) : "",
-    album: player.metadata?.album ?? "",
-    coverUrl: player.metadata?.coverUrl ?? null,
-    positionSeconds: player.positionSeconds,
-    durationSeconds: player.durationSeconds,
-    canNext: player.queue.length > 1,
-  };
-};
-
-/** What `NowPlayingBridge.update()` needs, read from the file player. There are no tags yet, so no artist, album or cover. */
-export const fileNowPlayingState = (player: FilePlayer): NowPlayingState => ({
-  status: player.status === "idle" ? "ready" : player.status,
-  title: player.current?.title ?? "",
-  artist: "",
-  album: "",
-  coverUrl: null,
-  positionSeconds: player.positionSeconds,
-  durationSeconds: player.durationSeconds,
-  canNext: player.currentIndex !== null && player.currentIndex < player.tracks.length - 1,
+/** What `NowPlayingBridge.update()` needs, read from the now playing store, whichever player is showing. */
+export const nowPlayingState = ({ track, playback }: Pick<NowPlayingStore, "track" | "playback">): NowPlayingState => ({
+  status: track ? playback.status : "ready",
+  title: track?.title ?? "",
+  artist: track?.artist ?? "",
+  album: track?.album ?? "",
+  coverUrl: track?.coverUrl ?? null,
+  positionSeconds: playback.positionSeconds,
+  durationSeconds: playback.durationSeconds,
+  canNext: playback.canNext,
 });
 
 /** The media keys, wired to a player: either one, since they share these methods. */

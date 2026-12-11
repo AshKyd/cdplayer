@@ -1,8 +1,9 @@
 import { withTimeout } from "$lib/async/withTimeout";
 import { createLogger } from "$lib/debugLog/debugLog";
 import { keyValueDiscMetadataStore, type CachedFileMetadata, type DiscMetadataStore } from "$lib/files/discMetadataCache";
-import { readFileTags, type FileTag } from "$lib/files/fileMetadata";
+import { pickTrackInfo, readFileTags, type FileTag } from "$lib/files/fileMetadata";
 import { applyTags, createFileTrack, type FileTrack } from "$lib/files/fileTrack";
+import { nowPlaying as sharedNowPlaying, type NowPlayingFeed, type NowPlayingStore, type NowPlayingTrack } from "$lib/nowPlaying/nowPlaying.svelte";
 import type { FileDecoder } from "$lib/files/FileDecoder";
 import { openRustFileDecoder } from "$lib/files/RustFileDecoder";
 import type { Problem } from "$lib/notifications/notifications.svelte";
@@ -52,6 +53,8 @@ interface Options {
   metadataStore?: DiscMetadataStore;
   /** Longest one file's tags may take to read; past it the file keeps its name as its title. */
   tagsTimeoutMs?: number;
+  /** Where the player says what it is playing; defaults to the app's shared store. Tests pass their own. */
+  nowPlaying?: NowPlayingStore;
 }
 
 /**
@@ -82,6 +85,21 @@ const bytesPerSecondOf = ({ sizeBytes = 0, durationSeconds }: FileDecoder): numb
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const isActiveStatus = (status: FilePlayerStatus) => status !== "idle";
+
+/**
+ * A file as the now playing store shows it. Keyed by its full path. It only counts as identified with both a title
+ * tag and an artist tag: without a title tag `title` is the file name, which Last.fm shouldn't get.
+ */
+const fileNowPlayingTrack = ({ path, title, artist, album, year, trackNumber, tags }: FileTrack): NowPlayingTrack => ({
+  key: path,
+  title,
+  artist: artist ?? "",
+  album: album ?? "",
+  year: year ?? "",
+  coverUrl: null,
+  trackNumber: trackNumber ?? 0,
+  isIdentified: Boolean(pickTrackInfo(tags).title && artist),
+});
 
 /** `Problem.key` for a file that couldn't be played, so a disc that can't be read shows one toast, not one per file. */
 export const FILE_ERROR_KEY = "file-error";
@@ -157,6 +175,18 @@ export class FilePlayer {
   #hasDiscMetadata = false;
   /** `performance.now()` when the current run started (or last moved its decoder), so the log can say how long the first audio took. */
   #runStartedAt = 0;
+  #nowPlaying: NowPlayingStore;
+  /** What this player gives the now playing store. One object, so setting it again is a no-op. */
+  #nowPlayingFeed: NowPlayingFeed = {
+    source: "files",
+    readTrack: () => (this.current ? fileNowPlayingTrack(this.current) : null),
+    readPlayback: () => ({
+      status: this.status === "idle" ? "ready" : this.status,
+      positionSeconds: this.positionSeconds,
+      durationSeconds: this.durationSeconds,
+      canNext: this.currentIndex !== null && this.currentIndex < this.tracks.length - 1,
+    }),
+  };
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -170,7 +200,9 @@ export class FilePlayer {
     resumeStore = localStorageResumeStore(),
     metadataStore = keyValueDiscMetadataStore(),
     tagsTimeoutMs = 10_000,
+    nowPlaying = sharedNowPlaying,
   }: Options = {}) {
+    this.#nowPlaying = nowPlaying;
     this.#tagsTimeoutMs = tagsTimeoutMs;
     this.#resumeStore = resumeStore;
     this.#metadataStore = metadataStore;
@@ -188,6 +220,7 @@ export class FilePlayer {
   destroy(): void {
     this.#teardownPlayback();
     this.status = "idle";
+    this.#nowPlaying.clear("files");
   }
 
   /** The file's title tag, or its name without the extension when it has none. */
@@ -266,6 +299,8 @@ export class FilePlayer {
     this.tracks = [];
     this.#discKey = null;
     this.#hasDiscMetadata = false;
+    // The files are gone (an MP3 disc was ejected), so nothing of this player is showing any more.
+    this.#nowPlaying.clear("files");
   }
 
   /**
@@ -276,6 +311,8 @@ export class FilePlayer {
    */
   loadDisc({ paths, discKey, autoplay }: { paths: string[]; discKey: string; autoplay: boolean }): void {
     this.clear();
+    // The disc's files are showing from now on, playing or not.
+    this.#nowPlaying.set(this.#nowPlayingFeed);
     this.#discKey = discKey;
     void this.#loadDiscMetadata(discKey, this.#addTracks(paths));
 
@@ -674,6 +711,7 @@ export class FilePlayer {
 
     const wasPlaying = this.currentIndex === null ? null : this.#where();
     this.#onBeforePlay();
+    this.#nowPlaying.set(this.#nowPlayingFeed);
     this.#claimHandler();
     this.#teardownPlayback();
     const runId = this.#runId;

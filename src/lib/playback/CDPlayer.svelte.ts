@@ -8,6 +8,7 @@ import { SECTORS_PER_SECOND, type Toc, type Track } from "$lib/disc/types";
 import { readCdTextMetadata } from "$lib/metadata/cdText/readCdText";
 import { lookupDiscMetadata } from "$lib/metadata/musicBrainz";
 import { revokeCoverUrl, type DiscMetadata } from "$lib/metadata/types";
+import { nowPlaying as sharedNowPlaying, type NowPlayingFeed, type NowPlayingStore, type NowPlayingTrack } from "$lib/nowPlaying/nowPlaying.svelte";
 import { settings } from "$lib/settings/settings.svelte";
 import {
   chunkUrl,
@@ -73,6 +74,8 @@ interface Options {
   metadataTimeoutMs?: number;
   /** Longest the CD-Text read may take. Below Rust's 45 s reader watchdog: a stuck drive shouldn't hold up the disc that long. */
   cdTextTimeoutMs?: number;
+  /** Where the player says what it is playing; defaults to the app's shared store. Tests pass their own. */
+  nowPlaying?: NowPlayingStore;
 }
 
 /** Save the resume point at most this often while playing (and whenever the track changes). */
@@ -190,6 +193,18 @@ export class CDPlayer {
   #lastSaved = { trackNumber: -1, positionSeconds: -Infinity };
   /** `performance.now()` when the current run started, so the log can say how long the first audio took. */
   #runStartedAt = 0;
+  #nowPlaying: NowPlayingStore;
+  /** What this player gives the now playing store. One object, so setting it again is a no-op. */
+  #nowPlayingFeed: NowPlayingFeed = {
+    source: "cd",
+    readTrack: () => (this.queue[0] ? this.#nowPlayingTrack(this.queue[0]) : null),
+    readPlayback: () => ({
+      status: this.status,
+      positionSeconds: this.positionSeconds,
+      durationSeconds: this.durationSeconds,
+      canNext: this.queue.length > 1,
+    }),
+  };
 
   constructor({
     handler = new WebAudioHandler({ fadeSeconds: () => FADE_SECONDS }),
@@ -208,7 +223,9 @@ export class CDPlayer {
     chunkTimeoutMs = CHUNK_READ_TIMEOUT_MS,
     metadataTimeoutMs = 60_000,
     cdTextTimeoutMs = 20_000,
+    nowPlaying = sharedNowPlaying,
   }: Options = {}) {
+    this.#nowPlaying = nowPlaying;
     this.#chunkTimeoutMs = chunkTimeoutMs;
     this.#metadataTimeoutMs = metadataTimeoutMs;
     this.#cdTextTimeoutMs = cdTextTimeoutMs;
@@ -270,6 +287,7 @@ export class CDPlayer {
   destroy(): void {
     this.#watcher.stop();
     this.#teardownPlayback();
+    this.#nowPlaying.clear("cd");
   }
 
   /** Looks at the drive now. Does nothing while audio is active. */
@@ -286,6 +304,26 @@ export class CDPlayer {
   /** The track's artist, falling back to the album's. Empty if the disc wasn't found. */
   trackArtist({ number }: Track): string {
     return this.metadata?.tracks.find((track) => track.number === number)?.artist || this.metadata?.artist || "";
+  }
+
+  /**
+   * A disc track as the now playing store shows it, keyed by its number. It is only identified when the metadata
+   * names it and has an artist: the "Track N" stand-in of a disc that wasn't found must not reach Last.fm.
+   */
+  #nowPlayingTrack(track: Track): NowPlayingTrack {
+    const title = this.trackTitle(track);
+    const artist = this.trackArtist(track);
+    const isNamed = Boolean(this.metadata?.tracks.find(({ number }) => number === track.number)?.title);
+    return {
+      key: `cd:${track.number}`,
+      title,
+      artist,
+      album: this.metadata?.album ?? "",
+      year: this.metadata?.year ?? "",
+      coverUrl: this.metadata?.coverUrl ?? null,
+      trackNumber: track.number,
+      isIdentified: isNamed && artist !== "",
+    };
   }
 
   /** Fills `target` with the latest output samples (128 = silence) for a visualiser. `false` if there is no audio yet. */
@@ -556,8 +594,11 @@ export class CDPlayer {
     if (!toc) {
       this.tracks = [];
       this.#dispatch({ type: "discRemoved" });
+      this.#nowPlaying.clear("cd");
       return;
     }
+    // An audio disc takes over what is showing, as the page does (see `onDiscChange`).
+    this.#nowPlaying.set(this.#nowPlayingFeed);
     // A different disc (another CD, or the MP3 disc played last) forgets it: this disc starts from the top,
     // and so does the old one if it comes back.
     this.#discFingerprint = tocFingerprint(toc);
@@ -777,6 +818,7 @@ export class CDPlayer {
 
     const wasPlaying = this.trackNumber === null ? null : this.#where();
     this.#onBeforePlay();
+    this.#nowPlaying.set(this.#nowPlayingFeed);
     this.#claimHandler();
     this.#teardownPlayback();
     const runId = this.#runId;

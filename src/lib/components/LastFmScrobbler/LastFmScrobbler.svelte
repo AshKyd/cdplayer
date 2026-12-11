@@ -1,16 +1,9 @@
 <script lang="ts">
   import { createDefaultLastFmClient } from "$lib/lastfm/defaultLastFmClient";
   import type { LastFmCredentials, LastFmTrack } from "$lib/lastfm/lastFmClient";
-  import type { CDPlayer } from "$lib/playback/CDPlayer.svelte";
+  import { nowPlaying } from "$lib/nowPlaying/nowPlaying.svelte";
   import { settings } from "$lib/settings/settings.svelte";
   import { playbackSnapshot, ScrobbleTracker } from "./ScrobbleTracker";
-
-  interface Props {
-    /** The player whose tracks are sent to Last.fm. */
-    player: CDPlayer;
-  }
-
-  let { player }: Props = $props();
 
   const client = createDefaultLastFmClient();
 
@@ -49,8 +42,8 @@
     onNowPlaying: (track) => send("nowPlaying", track, (login) => client.updateNowPlaying(login, track)),
     onScrobble: (track, startedAtSeconds) =>
       send("scrobble", track, (login) => client.scrobble(login, track, startedAtSeconds), { startedAtSeconds: Math.floor(startedAtSeconds) }),
-    onIgnored: (trackNumber, reason) => log({ action: "ignored", trackNumber, reason }),
+    onIgnored: (key, reason) => log({ action: "ignored", key, reason }),
   });
 
-  $effect(() => tracker.update(playbackSnapshot(player)));
+  $effect(() => tracker.update(playbackSnapshot(nowPlaying)));
 </script>

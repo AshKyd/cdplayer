@@ -5,6 +5,7 @@ import type { Problem } from "$lib/notifications/notifications.svelte";
 import { FakeAudioContext } from "./FakeAudioContext.testing";
 import { DAMAGED_FILE_KEY, FILE_ERROR_KEY, FilePlayer, type FileReadRate } from "./FilePlayer.svelte";
 import { memoryDiscMetadataStore } from "$lib/files/discMetadataCache";
+import { NowPlayingStore } from "$lib/nowPlaying/nowPlaying.svelte";
 import { memoryResumeStore } from "./resumePoint";
 import { WebAudioHandler } from "./WebAudioHandler";
 
@@ -50,6 +51,7 @@ const setup = ({
   metadataStore = memoryDiscMetadataStore(),
   /** Files whose tag read never answers, like a file on a stuck disc. */
   stuckTagNames = [] as string[],
+  nowPlaying = new NowPlayingStore(),
 } = {}) => {
   const problems: Problem[] = [];
   const readRates: FileReadRate[] = [];
@@ -69,6 +71,7 @@ const setup = ({
     onReadRate: (rate) => readRates.push(rate),
     resumeStore,
     metadataStore,
+    nowPlaying,
     readTags: async (path) => {
       const name = path.split("/").at(-1) ?? path;
       tagsRead.push(name);
@@ -88,7 +91,7 @@ const setup = ({
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { context, handler, player, decoders, opened, problems, readRates, flush, resumeStore, metadataStore, tagsRead };
+  return { context, handler, player, decoders, opened, problems, readRates, flush, resumeStore, metadataStore, tagsRead, nowPlaying };
 };
 
 describe("FilePlayer", () => {
@@ -100,6 +103,41 @@ describe("FilePlayer", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  describe("now playing store", () => {
+    const tagsByName = {
+      "a.mp3": [
+        { key: "TIT2", value: "Intro", standard: "TrackTitle" },
+        { key: "TPE1", value: "Band", standard: "Artist" },
+        { key: "TALB", value: "Record", standard: "Album" },
+      ],
+      "b.mp3": [{ key: "TPE1", value: "Band", standard: "Artist" }],
+    };
+
+    it("shows a loaded disc, keyed by path, and only identifies files with title and artist tags", async () => {
+      const { player, flush, nowPlaying } = setup({ tagsByName });
+      player.loadDisc({ paths: [file("a.mp3"), file("b.mp3")], discKey: "disc", autoplay: true });
+      await flush();
+
+      expect(nowPlaying.track).toMatchObject({ key: "/music/a.mp3", title: "Intro", artist: "Band", album: "Record", isIdentified: true });
+      expect(nowPlaying.playback).toMatchObject({ status: "playing", canNext: true });
+
+      await player.next();
+      // No title tag: titled by the file name, so not identified.
+      expect(nowPlaying.track).toMatchObject({ key: "/music/b.mp3", title: "b", isIdentified: false });
+      player.destroy();
+    });
+
+    it("clears the store when the files go away", async () => {
+      const { player, flush, nowPlaying } = setup();
+      player.loadDisc({ paths: [file("a.mp3")], discKey: "disc", autoplay: false });
+      await flush();
+      expect(nowPlaying.playback.status).toBe("ready");
+
+      player.clear();
+      expect(nowPlaying.playback.status).toBe("noDisc");
+    });
   });
 
   describe("loadDisc and resuming", () => {

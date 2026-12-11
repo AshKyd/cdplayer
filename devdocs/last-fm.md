@@ -1,14 +1,14 @@
 # Last.fm
 
-Sends "now playing" and scrobbles to Last.fm while a disc plays. All JS, no Rust (Last.fm allows cross-origin requests).
+Sends "now playing" and scrobbles to Last.fm while an audio CD, an MP3 disc or dropped files play. All JS, no Rust (Last.fm allows cross-origin requests).
 
 ## Files
 
 - `src/lib/lastfm/md5.ts`: `md5()`. WebCrypto has no MD5, and Last.fm's login and request signing need it.
 - `src/lib/lastfm/lastFmClient.ts`: `LastFmClient` (`login()`, `getProfile()`, `updateNowPlaying()`, `scrobble()`), `signParams()`, `authToken()`.
 - `src/lib/lastfm/defaultLastFmClient.ts`: `createDefaultLastFmClient()`, using the `.env` key.
-- `src/lib/components/LastFmScrobbler/ScrobbleTracker.ts`: decides when to send. `playbackSnapshot()` reads the player.
-- `src/lib/components/LastFmScrobbler/LastFmScrobbler.svelte`: feeds the player's state to the tracker and sends through the client. Mounted on the main page.
+- `src/lib/components/LastFmScrobbler/ScrobbleTracker.ts`: decides when to send. `playbackSnapshot()` reads the now playing store ([now-playing-store.md](now-playing-store.md)).
+- `src/lib/components/LastFmScrobbler/LastFmScrobbler.svelte`: feeds the store's state to the tracker and sends through the client. Mounted on the main page.
 - `.env.example`: the two build-time variables.
 
 ## Setup
@@ -30,12 +30,13 @@ Sends "now playing" and scrobbles to Last.fm while a disc plays. All JS, no Rust
 - Now playing: sent once when a track first makes a sound (`status` is `playing`, not `loading`).
 - Scrobble: sent once per play, when the track is over 30 s long and has been listened to for half its length or 4 minutes, whichever is first. The timestamp is when the track began.
 - Listening time is added from steady forward movement of `positionSeconds` while playing. Pausing adds nothing and seeking ahead adds nothing.
-- Starting a scrobbled track over counts as a new play.
-- Needs MusicBrainz metadata: tracks with no artist (disc not found, lookups off) are not sent.
+- Starting a scrobbled track over counts as a new play. Plays are told apart by the track's `key`: the file's full path, or `cd:<number>`.
+- Only identified tracks are sent (`isIdentified`): a CD track named by MusicBrainz or CD-Text with an artist, or a file with title and artist tags. "Track N" and files titled by their name are not sent.
+- Files send their album tag as the album, and their track number tag when there is one.
 - Everything is logged to the main window's console as one JSON line, `[lastfm] {...}`:
   - `{"event":"ready","apiKeySet":...}` when the component mounts.
   - `{"action":"nowPlaying"|"scrobble", "artist", "title", "album", "result":"sending"|"ok"|"failed"|"skipped"}`. A `skipped` has a `reason` (no API key, username or password); a `failed` has an `error`.
-  - `{"action":"ignored","trackNumber","reason"}` once for a track with no artist or title.
+  - `{"action":"ignored","key","reason"}` once for a track that isn't identified.
 - A failed send is dropped. Playback never waits on it.
 
 ## Limits
