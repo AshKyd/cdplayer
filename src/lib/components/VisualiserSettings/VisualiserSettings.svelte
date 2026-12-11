@@ -3,7 +3,7 @@
   import { settings } from "$lib/settings/settings.svelte";
   import { onMount } from "svelte";
   import { listPresetNames } from "$lib/visualisers/butterchurnPresets";
-  import { isVisualiserId, RANDOM_PRESET_SECONDS, RANDOM_VISUALISER_ID } from "$lib/visualisers/visualiserCatalogue";
+  import { isVisualiserId, RANDOM_VISUALISER_ID } from "$lib/visualisers/visualiserCatalogue";
 
   let presetNames = $state<string[]>([]);
   onMount(() => {
@@ -28,14 +28,7 @@
     wrapperRole="listitem"
     bind:checked={settings.visualiserEnabled}
   />
-  <ControlItemExpanded
-    label="Visualiser"
-    description={settings.visualiserId === RANDOM_VISUALISER_ID
-      ? `Changes to a new preset every ${RANDOM_PRESET_SECONDS} seconds.`
-      : undefined}
-    layout="horizontal"
-    wrapperRole="listitem"
-  >
+  <ControlItemExpanded label="Visualiser" layout="horizontal" wrapperRole="listitem">
     <Select
       value={settings.visualiserId}
       options={visualiserOptions}
