@@ -4,6 +4,7 @@ mod disc;
 mod files;
 mod panic_guard;
 mod protocol;
+mod snap_overlay;
 mod timings;
 mod volumes;
 
@@ -64,7 +65,9 @@ pub fn run() {
             commands::get_metadata,
             commands::list_optical_volumes,
             commands::get_drive_speed,
-            commands::set_drive_speed
+            commands::set_drive_speed,
+            commands::set_snap_overlay,
+            commands::remove_snap_overlay
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
