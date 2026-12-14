@@ -161,6 +161,13 @@
     display: none;
   }
 
+  /*
+   * Windows fonts look heavier than macOS, so lighten it up.
+   */
+  :global(body.platform-windows) .tracks {
+    font-weight: 350;
+  }
+
   .tracks :global(.akui-details-row.current) {
     font-weight: 600;
   }
