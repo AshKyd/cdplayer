@@ -147,10 +147,26 @@
   /** The window is fullscreen, so only the visualiser shows. Follows the native window, however it got there. */
   let visualiserOnly = $state(false);
 
-  const leaveFullscreen = () =>
-    setWindowFullscreen(false).catch((error) =>
-      console.error(JSON.stringify({ message: "Could not leave fullscreen", error: String(error) })),
+  const setFullscreen = (fullscreen: boolean) =>
+    setWindowFullscreen(fullscreen).catch((error) =>
+      console.error(JSON.stringify({ message: "Could not change fullscreen", fullscreen, error: String(error) })),
     );
+
+  const leaveFullscreen = () => setFullscreen(false);
+
+  /**
+   * Escape leaves fullscreen. F11 toggles it on Windows and Linux, where the OS has no button or shortcut for it
+   * (macOS has the green button and Ctrl+Cmd+F).
+   */
+  const onWindowKeydown = (event: KeyboardEvent) => {
+    if (visualiserOnly && event.key === "Escape") {
+      void leaveFullscreen();
+    } else if (event.key === "F11" && titlebar !== "mac") {
+      event.preventDefault();
+      console.info(JSON.stringify({ message: "F11 toggles fullscreen", fullscreen: !visualiserOnly }));
+      void setFullscreen(!visualiserOnly);
+    }
+  };
 
   /** The track list is shown. Hiding it leaves the visualiser behind the controls. */
   let playlistVisible = $state(true);
@@ -285,7 +301,7 @@
   openReleasePage={openUrl}
 />
 
-<svelte:window onkeydown={(event) => visualiserOnly && event.key === "Escape" && leaveFullscreen()} />
+<svelte:window onkeydown={onWindowKeydown} />
 
 <PlayerView
   metadata={filesMode ? null : player.metadata}
