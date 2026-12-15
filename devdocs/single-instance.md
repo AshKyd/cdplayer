@@ -10,7 +10,7 @@ Only one copy of the app runs. Launching it again, from the Start menu, a shortc
 ## Behaviour
 - The plugin is registered first on the builder, as the plugin requires.
 - When a second copy starts, it hands its arguments and working directory to the running one and exits. The running copy logs them (`[single-instance] second launch`) and unminimises, shows and focuses the `main` window.
-- The arguments are logged but not used yet. A future AutoPlay handler would pass the disc's drive here and forward it to JS.
+- The arguments are logged but not used yet. A future AutoPlay handler would pass the disc's drive here and forward it to JS ([windows-autoplay.md](windows-autoplay.md), not implemented).
 
 ## Limits
 - Desktop only (`#[cfg(desktop)]`).
