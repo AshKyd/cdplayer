@@ -1,5 +1,7 @@
 # Debug log
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 One log file per launch, written by Rust and by both webviews, that users can send us when something goes wrong. Settings → About → "Show debug log" shows it in Finder (or File Explorer, or the file manager).
 
 ## Files

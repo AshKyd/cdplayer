@@ -1,5 +1,7 @@
 # Docker build
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 `npm run build:platforms` builds every platform and architecture from macOS. Linux and Windows build in containers; macOS builds on the host.
 
 Step-by-step instructions are in `DEVELOPING.md`.

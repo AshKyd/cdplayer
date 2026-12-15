@@ -1,5 +1,7 @@
 # FileDrop
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Lets audio files be dropped anywhere on the window. Renders a drop overlay while files are dragged over.
 
 ## Files

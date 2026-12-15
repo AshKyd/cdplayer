@@ -1,5 +1,7 @@
 # File decoder (Rust)
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Decodes audio files for `FilePlayer` ([file-player.md](file-player.md)). Rust opens the file by path, decodes it with symphonia, converts it to 44.1 kHz stereo `f32`, and serves it in chunks over the `file-track` protocol. The JS side only copies samples into `AudioBuffer`s.
 
 This is outside "keep it a JS app" on purpose: WebKit's own flac decoder fails, WASM decoding blocked the main thread, and codec support differs per webview. Decoding in Rust is the same on every OS, uses little memory and seeks natively.

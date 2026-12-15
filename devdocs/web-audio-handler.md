@@ -1,5 +1,7 @@
 # WebAudioHandler
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Schedules PCM segments back to back on the Web Audio clock. It knows nothing about CDs, sectors or files, so any source can feed it (CD now, MP3 CDs later).
 
 ## Files

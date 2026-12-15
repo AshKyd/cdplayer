@@ -1,5 +1,7 @@
 # VolumeControl
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 The volume button in the controls bar, to the right of the playlist button. Scroll over it to change the volume, or click it to open a vertical slider.
 
 ## Files

@@ -1,5 +1,7 @@
 # Single instance
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 ## Purpose
 Only one copy of the app runs. Launching it again, from the Start menu, a shortcut or (later) Windows AutoPlay, brings the open window to the front instead of starting a second player that would fight over the drive.
 

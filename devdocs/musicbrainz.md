@@ -1,5 +1,7 @@
 # MusicBrainz metadata
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Looks a disc up on MusicBrainz to get the album, artist, track names and cover. All in JS; Rust is not involved. `CDPlayer` runs the lookup when a disc is found (state `loadingMetadata`, see [player-lifecycle.md](player-lifecycle.md)).
 
 No account or API key is needed. MusicBrainz asks for a `User-Agent` naming the app, and a webview's `fetch` can't set one, so requests go out with the webview's own for now. The service allows about one request per second; a lookup is one MusicBrainz request plus one Cover Art Archive request.

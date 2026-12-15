@@ -1,5 +1,7 @@
 # Visualisers
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 [butterchurn](https://github.com/jberg/butterchurn) (MilkDrop in WebGL2) draws the backdrop. The user picks one preset from a short list (`PRESET_NAMES`), or "Random".
 
 ## Files

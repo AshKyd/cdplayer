@@ -1,5 +1,7 @@
 # Window controls
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Our own title bar on Windows: the main window has no native title bar, and the page draws Windows 11 minimise, maximise and close buttons in its top right corner. Windows 11 Snap Layouts still open over our maximise button. macOS keeps its overlay title bar ([visualisers.md](visualisers.md)); Linux keeps the native one.
 
 ## Files

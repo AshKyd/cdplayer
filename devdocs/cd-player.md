@@ -1,5 +1,7 @@
 # CDPlayer
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 The player: finds the disc, looks up its track names ([musicbrainz.md](musicbrainz.md)), and plays a queue of its tracks gaplessly. It holds all the state for the UI. It reads chunks from the `cd-track` protocol (see [cd-bridge.md](cd-bridge.md)) and gives the PCM to a [WebAudioHandler](web-audio-handler.md). Its steps follow a state machine: see [player-lifecycle.md](player-lifecycle.md).
 
 ## Files

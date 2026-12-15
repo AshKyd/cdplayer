@@ -1,5 +1,7 @@
 # Last.fm
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Sends "now playing" and scrobbles to Last.fm while an audio CD, an MP3 disc or dropped files play. All JS, no Rust (Last.fm allows cross-origin requests).
 
 ## Files

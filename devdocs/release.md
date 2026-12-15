@@ -1,5 +1,7 @@
 # Release
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 npm scripts that bump the version, build (macOS only for now), gather the bundles and make a draft GitHub release. Step-by-step instructions are in `RELEASING.md`.
 
 ## Files

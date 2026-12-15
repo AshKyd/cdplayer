@@ -1,5 +1,7 @@
 # Hang protection
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Keeps the app responsive when the drive, a disc, the audio device or the network stops answering. Every wait has a time limit. When it runs out, the caller gets an error and the app carries on. Nothing needs a restart.
 
 ## Rules

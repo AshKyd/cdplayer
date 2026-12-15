@@ -1,5 +1,7 @@
 # CD-Text
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Reads the album, artist and track names stored on the disc itself. `CDPlayer` uses them when MusicBrainz has no match (often a burnt disc) or when lookups are turned off. Most pressed discs have no CD-Text.
 
 Rust only fetches the raw bytes. Parsing is JS.

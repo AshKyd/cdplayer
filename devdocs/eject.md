@@ -1,5 +1,7 @@
 # Eject
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Ejects the disc in the drive from an eject button, for audio, data and MP3 CDs.
 
 ## Files

@@ -1,5 +1,7 @@
 # Updates
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Checks GitHub for a newer release than the running version. It only tells the user; it doesn't download or install anything. No Rust.
 
 ## Files

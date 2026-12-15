@@ -1,5 +1,7 @@
 # Now Playing
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Shows the player in the OS media controls (macOS menubar Now Playing, media keys) and lets them control it. JS only; no Rust.
 
 ## Why it exists

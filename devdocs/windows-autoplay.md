@@ -1,5 +1,7 @@
 # Windows AutoPlay
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 > **Status: not implemented.** Nothing on this page exists in the app yet. It is a guide for a future change: what Windows offers, what we would need to add, and what still needs checking. Update this page when the work is done.
 
 ## Purpose

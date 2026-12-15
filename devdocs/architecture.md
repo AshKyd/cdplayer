@@ -1,5 +1,7 @@
 # Architecture Specification: Cross-Platform Gapless CD Player
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 ## 1. Overview
 This document outlines the architecture for a cross-platform (macOS, Windows, Linux) gapless CD player built using **Tauri**, **Rust**, and **web technologies**. Because Windows and Linux do not natively expose Audio CDs as playable files (unlike macOS), we use the pure-Rust `cd-da-reader` crate (MIT) in the Rust backend to read raw optical sectors directly. The web frontend manages the UI, visualization, and perfect gapless playback scheduling via the **Web Audio API**.
 

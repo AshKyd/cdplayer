@@ -1,5 +1,7 @@
 # FilePlayer
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Plays audio files dropped onto the window (or found on an MP3 CD), as a playlist. The file counterpart of `CDPlayer` ([cd-player.md](cd-player.md)): it reads decoded audio from Rust ([file-decoder.md](file-decoder.md)) and feeds `WebAudioHandler` ([web-audio-handler.md](web-audio-handler.md)), so the visualiser and gapless joins work the same way.
 
 ## Files

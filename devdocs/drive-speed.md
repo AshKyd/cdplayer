@@ -1,5 +1,7 @@
 # Drive speed
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Slows the optical drive down while an MP3 disc's files play, so it turns slowly and quietly instead of reading in bursts at full speed and spinning down in between. It never asks for full speed while playing: even after a seek, the slow speed fills the prebuffer in well under a second, and every speed change makes the drive re-spin. It gives the drive its own speed back when the app closes.
 
 Audio CDs don't use the JS side of this: the CD bridge asks for 4x once per open through `set_drive_speed()` in Rust ([cd-bridge.md](cd-bridge.md)).

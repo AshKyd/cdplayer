@@ -1,5 +1,7 @@
 # Volume watcher and loader
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Plays data and MP3 CDs: notices a mounted disc, works out which files to play and in what order, and hands them to the `FilePlayer` ([file-player.md](file-player.md)). All of it is JS; Rust only lists the mounted discs ([optical-volumes.md](optical-volumes.md)).
 
 ## Files

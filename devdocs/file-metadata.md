@@ -1,5 +1,7 @@
 # File metadata (JS)
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Fills a file's title, artist, album and track number from its tags. Rust returns every tag unfiltered (`get_metadata`, see [file-decoder.md](file-decoder.md)); the JS side chooses which ones matter.
 
 ## Files

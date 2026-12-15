@@ -1,5 +1,7 @@
 # App icons
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 `npm run icons` builds the bundled icons in `src-tauri/icons` from two source images. Commit the result; builds (including the Docker ones) use the committed files.
 
 ## Files

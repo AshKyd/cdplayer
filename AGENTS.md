@@ -12,6 +12,12 @@ Tauri v2 + SvelteKit audio CD player. See `devdocs/architecture.md` for the over
 
 - Each component of the build is documented in `devdocs/{componentname}.md` (kebab-case, e.g. `devdocs/cd-bridge.md`).
 - Create the doc when you add a component. Update it in the same change when the component's behaviour, API or files change.
+- Start each doc with its `# Title`, then a blank line, then this notice exactly, so readers who land there from a search know where to go:
+
+  ```markdown
+  > **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+  ```
+
 - Keep each doc short and plain: purpose, files, API, behaviour, limits.
 - List the components in `devdocs/architecture.md` and link their docs.
 

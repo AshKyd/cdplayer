@@ -1,5 +1,7 @@
 # Player lifecycle
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 `CDPlayer` is one state machine from "no disc" to playing a track. The rules are a pure function, `transition(status, event)` in `src/lib/playback/playerMachine.ts`. The class sends events through `#dispatch()`; an event that the current state doesn't allow is ignored. This keeps each step tied to the state, instead of scattered `if` checks.
 
 ## States

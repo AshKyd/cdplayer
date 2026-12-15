@@ -1,5 +1,7 @@
 # Component exports
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Subpath exports in `package.json` expose the Svelte UI components and non-Tauri helpers so another Vite + Svelte 5 app (such as the product website) can import them directly without an `index.ts` barrel.
 
 ## Files

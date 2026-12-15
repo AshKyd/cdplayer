@@ -1,5 +1,7 @@
 # DiscWatcher
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Finds out which disc is in the drive by asking for its TOC at an interval, and reports when it changes: a disc inserted, swapped or ejected, or no disc at startup. The polling is in JS. Rust only answers "what is in the drive now" (`get_toc`, see [cd-bridge.md](cd-bridge.md)).
 
 ## Files

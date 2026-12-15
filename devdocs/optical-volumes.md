@@ -1,5 +1,7 @@
 # Optical volumes
 
+> **These are development notes, not user documentation.** They explain how CD Player is built, for people working on its code. To download CD Player or get help with it, visit [cdplayer.app](https://cdplayer.app/).
+
 Finds data and MP3 CDs, which the operating system mounts as folders. Audio CDs are not included: they are read sector by sector ([cd-bridge.md](cd-bridge.md)), and `get_toc` ignores a disc with no audio track.
 
 ## Files
