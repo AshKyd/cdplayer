@@ -9,7 +9,8 @@
         "height": 600,
         "minHeight": 300,
         "visible": false,
-        "decorations": false
+        "decorations": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --enable-features=HardwareMediaKeyHandling"
       }
     ]
   }

@@ -28,7 +28,7 @@ const setup = () => {
   audio.pause.mockImplementation(() => {
     audio.paused = true;
   });
-  const controls = { play: vi.fn(), pause: vi.fn(), previous: vi.fn(), next: vi.fn(), seek: vi.fn(), stop: vi.fn() };
+  const controls = { play: vi.fn(), start: vi.fn(), pause: vi.fn(), previous: vi.fn(), next: vi.fn(), seek: vi.fn(), stop: vi.fn() };
   let clock = 0;
   const bridge = new NowPlayingBridge({
     controls,
@@ -39,6 +39,9 @@ const setup = () => {
   });
   return { bridge, session, audio, controls, handlers, advance: (ms: number) => (clock += ms) };
 };
+
+/** Lets the silent element's play() promise settle. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("NowPlayingBridge", () => {
   let context: ReturnType<typeof setup>;
@@ -77,10 +80,10 @@ describe("NowPlayingBridge", () => {
     expect(audio.pause).toHaveBeenCalled();
   });
 
-  it("clears everything when nothing is playing", () => {
+  it("clears everything when there is nothing to play", () => {
     const { bridge, session, audio } = context;
     bridge.update(playingState);
-    bridge.update({ ...playingState, status: "ready" });
+    bridge.update({ ...playingState, status: "noDisc" });
     expect(session.metadata).toBeNull();
     expect(session.playbackState).toBe("none");
     expect(audio.paused).toBe(true);
@@ -89,7 +92,8 @@ describe("NowPlayingBridge", () => {
   it("only offers Next while something is queued", () => {
     const { bridge, handlers, controls } = context;
     bridge.update(playingState);
-    expect(handlers.get("nexttrack")).toBe(controls.next);
+    (handlers.get("nexttrack") as () => void)();
+    expect(controls.next).toHaveBeenCalled();
     bridge.update({ ...playingState, canNext: false });
     expect(handlers.get("nexttrack")).toBeNull();
   });
@@ -107,6 +111,50 @@ describe("NowPlayingBridge", () => {
 
     bridge.update({ ...playingState, positionSeconds: 90, status: "paused" });
     expect(session.setPositionState).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows a ready player as paused, and primes the silent element so the OS lists it", async () => {
+    const { bridge, session, audio } = context;
+    bridge.update({ ...playingState, status: "ready" });
+    expect(session.playbackState).toBe("paused");
+    expect(audio.play).toHaveBeenCalledOnce();
+    await flush();
+    expect(audio.paused).toBe(true);
+    expect(session.setPositionState).not.toHaveBeenCalled();
+
+    // Primed once; later updates leave it alone.
+    bridge.update({ ...playingState, status: "ready" });
+    expect(audio.play).toHaveBeenCalledOnce();
+  });
+
+  it("starts from the top when Play is pressed while ready, and resumes when paused", () => {
+    const { bridge, handlers, controls } = context;
+    bridge.update({ ...playingState, status: "ready" });
+    (handlers.get("play") as () => void)();
+    expect(controls.start).toHaveBeenCalledOnce();
+    expect(controls.play).not.toHaveBeenCalled();
+
+    bridge.update({ ...playingState, status: "paused" });
+    (handlers.get("play") as () => void)();
+    expect(controls.play).toHaveBeenCalledOnce();
+  });
+
+  it("retries a refused play() on the next update", async () => {
+    const { bridge, audio } = context;
+    audio.play.mockImplementationOnce(() => Promise.reject(new Error("NotAllowedError")));
+    bridge.update({ ...playingState, status: "ready" });
+    await flush();
+    bridge.update({ ...playingState, status: "ready" });
+    expect(audio.play).toHaveBeenCalledTimes(2);
+  });
+
+  it("primes again after being cleared", async () => {
+    const { bridge, audio } = context;
+    bridge.update({ ...playingState, status: "ready" });
+    await flush();
+    bridge.update({ ...playingState, status: "noDisc" });
+    bridge.update({ ...playingState, status: "ready" });
+    expect(audio.play).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the position inside the duration", () => {

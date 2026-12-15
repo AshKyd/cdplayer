@@ -250,6 +250,7 @@
   /** What the system media keys do, acting on whichever player is showing when the key is pressed. */
   const mediaKeyControls = nowPlayingControls({
     resume: () => active.resume(),
+    playPause: () => active.playPause(),
     pause: () => active.pause(),
     previous: () => active.previous(),
     next: () => active.next(),
