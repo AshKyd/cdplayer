@@ -123,11 +123,12 @@
         icon="music-note-list"
         iconPosition="only"
         aria-label={playlistVisible ? "Hide playlist" : "Show playlist"}
+        title={playlistVisible ? "Hide playlist" : "Show playlist"}
         onclick={() => (playlistVisible = !playlistVisible)}
       />
     {/if}
     <VolumeControl bind:volume />
-    <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" onclick={onsettings} />
+    <Button variant="ghost" icon="gear" iconPosition="only" aria-label="Settings" title="Settings" onclick={onsettings} />
   </div>
   <div class="seek" inert={playPauseOnly}>
     <div class="seek-inner">

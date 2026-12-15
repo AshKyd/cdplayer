@@ -30,7 +30,7 @@
   <img class="backdrop" src={coverUrl} alt="" aria-hidden="true" />
   <img class="cover" src={coverUrl} {alt} />
   <div class="back">
-    <Button icon="arrow-left" iconPosition="only" aria-label="Back" onclick={onclose} />
+    <Button icon="arrow-left" iconPosition="only" aria-label="Back" title="Back" onclick={onclose} />
   </div>
 </div>
 

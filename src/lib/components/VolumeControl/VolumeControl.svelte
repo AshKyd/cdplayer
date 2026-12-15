@@ -87,6 +87,7 @@
     variant="ghost"
     class="icon-only"
     aria-label="Volume {percent}%"
+    title="Volume {percent}%"
     aria-expanded={open}
     onclick={() => (open ? close() : show())}
   >

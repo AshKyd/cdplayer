@@ -90,6 +90,7 @@
       class="cover"
       disabled={!showCover || !onopencover}
       aria-label="View cover art"
+      title="View cover art"
       onclick={onopencover}
       style:view-transition-name={showCover && !coverOpen ? "album-cover" : null}
       transition:slide={{ axis: "x", duration: 300, easing: cubicInOut }}

@@ -47,6 +47,7 @@
       icon="skip-backward-fill"
       iconPosition="only"
       aria-label="Previous track"
+      title="Previous track"
       disabled={disabled || !canPrevious}
       onclick={onprevious}
     />
@@ -59,6 +60,7 @@
       icon={playing ? "pause-fill" : "play-fill"}
       iconPosition="only"
       aria-label={playing ? "Pause" : "Play"}
+      title={playing ? "Pause" : "Play"}
       {disabled}
       onclick={onplaypause}
     />
@@ -74,6 +76,7 @@
         icon="skip-forward-fill"
         iconPosition="only"
         aria-label="Next track"
+        title="Next track"
         disabled={!isNextShown}
         onclick={onnext}
       />
@@ -84,6 +87,7 @@
         icon="eject-fill"
         iconPosition="only"
         aria-label="Eject disc"
+        title="Eject disc"
         disabled={!canEject || ejecting}
         onclick={oneject}
       />
