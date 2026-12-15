@@ -1,5 +1,5 @@
 //! Windows: the MMC commands in `mmc` sent through SCSI pass-through (`IOCTL_SCSI_PASS_THROUGH_DIRECT`) on the
-//! drive (`\\.\D:`). Not compiled or run here yet; untested on a real drive.
+//! drive (`\\.\D:`). Tested on one USB drive (ASUS BC-12D2HT), without admin rights.
 
 use super::{DriveSpeed, OpticalMedia, mmc};
 use std::{
@@ -29,12 +29,10 @@ pub(crate) struct Drive(OwnedHandle);
 impl mmc::Scsi for Drive {
     fn execute(&self, cdb: &[u8], transfer: mmc::Transfer) -> std::io::Result<()> {
         let (direction, data, length): (u32, *mut std::ffi::c_void, usize) = match transfer {
-            mmc::Transfer::FromDrive(buffer) => (SCSI_IOCTL_DATA_IN as u32, buffer.as_mut_ptr().cast(), buffer.len()),
-            mmc::Transfer::ToDrive(buffer) if buffer.is_empty() => {
-                (SCSI_IOCTL_DATA_UNSPECIFIED as u32, ptr::null_mut(), 0)
-            }
+            mmc::Transfer::FromDrive(buffer) => (SCSI_IOCTL_DATA_IN, buffer.as_mut_ptr().cast(), buffer.len()),
+            mmc::Transfer::ToDrive([]) => (SCSI_IOCTL_DATA_UNSPECIFIED, ptr::null_mut(), 0),
             // The driver only reads from an outgoing buffer, so casting away `const` is safe.
-            mmc::Transfer::ToDrive(buffer) => (SCSI_IOCTL_DATA_OUT as u32, buffer.as_ptr() as *mut _, buffer.len()),
+            mmc::Transfer::ToDrive(buffer) => (SCSI_IOCTL_DATA_OUT, buffer.as_ptr() as *mut _, buffer.len()),
         };
         let mut wrapper: PassThroughWithSense = unsafe { std::mem::zeroed() };
         wrapper.request.Length = size_of::<SCSI_PASS_THROUGH_DIRECT>() as u16;
