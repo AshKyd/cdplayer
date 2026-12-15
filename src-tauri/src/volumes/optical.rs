@@ -73,6 +73,14 @@ fn unescape_octal(field: &str) -> String {
     String::from_utf8_lossy(&unescaped).into_owned()
 }
 
+/// True for a Windows CDFS root that holds only `.cda` tracks: an audio CD. A CD with a data session (Enhanced CD)
+/// shows its data files instead, and is listed.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_audio_cd_root(names: impl IntoIterator<Item = String>) -> bool {
+    let mut names = names.into_iter().peekable();
+    names.peek().is_some() && names.all(|name| name.to_ascii_lowercase().ends_with(".cda"))
+}
+
 #[cfg(target_os = "macos")]
 pub fn list_optical_volumes() -> Vec<OpticalVolume> {
     std::process::Command::new("/sbin/mount")
@@ -119,6 +127,7 @@ pub fn list_optical_volumes() -> Vec<OpticalVolume> {
                 return None;
             }
             let mut name = [0u16; 261];
+            let mut file_system = [0u16; 261];
             let has_disc = unsafe {
                 GetVolumeInformationW(
                     wide_root.as_ptr(),
@@ -127,15 +136,26 @@ pub fn list_optical_volumes() -> Vec<OpticalVolume> {
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
+                    file_system.as_mut_ptr(),
+                    file_system.len() as u32,
                 )
             } != 0;
             if !has_disc {
                 return None;
             }
-            let name_length = name.iter().position(|unit| *unit == 0).unwrap_or(name.len());
-            let name = String::from_utf16_lossy(&name[..name_length]);
+            let from_wide = |units: &[u16]| {
+                String::from_utf16_lossy(&units[..units.iter().position(|unit| *unit == 0).unwrap_or(units.len())])
+            };
+            let name = from_wide(&name);
+            // CDFS shows an audio CD as `TrackNN.cda` files; the CD reader plays it, so it isn't a data disc. Data
+            // CDs are CDFS too, so the files decide. Only CDFS roots are read, and Windows caches their listing.
+            if from_wide(&file_system) == "CDFS" {
+                let root_names = std::fs::read_dir(&root)
+                    .map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()));
+                if root_names.is_ok_and(is_audio_cd_root) {
+                    return None;
+                }
+            }
             // The drive itself is opened as `\\.\D:` for speed control.
             let device = format!("\\\\.\\{}:", (b'A' + bit) as char);
             Some(OpticalVolume { label: if name.is_empty() { root.clone() } else { name }, mount_path: root, device })
@@ -151,6 +171,15 @@ pub fn list_optical_volumes() -> Vec<OpticalVolume> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_root_of_only_cda_tracks_is_an_audio_cd() {
+        let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        assert!(is_audio_cd_root(names(&["Track01.cda", "TRACK02.CDA"])));
+        assert!(!is_audio_cd_root(names(&["Track01.cda", "autorun.inf"])));
+        assert!(!is_audio_cd_root(names(&["01.mp3"])));
+        assert!(!is_audio_cd_root(names(&[])));
+    }
 
     #[test]
     fn macos_mount_lines_keep_only_discs() {
