@@ -1,6 +1,6 @@
 import { isAudioPath } from "$lib/files/audioFiles";
 import { tauriFileSystem, type VolumeFileSystem } from "./fileSystem";
-import { comparePaths, extensionOf, folderOf, isHidden, naturalCompare, normalisePath } from "./paths";
+import { comparePaths, extensionOf, folderOf, isHidden, joinPath, naturalCompare, normalisePath } from "./paths";
 import { decodePlaylistBytes, parsePlaylist, PLAYLIST_EXTENSIONS, resolvePlaylistEntry } from "./playlist";
 
 /** The first of `items` for which `load` finds something, or nothing. Tried one at a time, in order. */
@@ -30,7 +30,7 @@ const topLevelPlaylists = async (root: string, fs: VolumeFileSystem): Promise<st
   return entries
     .filter(({ name, isFile }) => isFile && !isHidden(name) && rankOf(name) !== -1)
     .sort((a, b) => rankOf(a.name) - rankOf(b.name) || naturalCompare(a.name, b.name))
-    .map(({ name }) => `${root}/${name}`);
+    .map(({ name }) => joinPath(root, name));
 };
 
 /** Every audio file under `folder`. Hidden files (macOS `._` copies included) are skipped, and symlinks aren't followed. */
@@ -40,7 +40,7 @@ const walkAudioFiles = async (folder: string, fs: VolumeFileSystem): Promise<str
     entries
       .filter(({ name }) => !isHidden(name))
       .map(({ name, isDirectory, isFile }) => {
-        const path = `${folder}/${name}`;
+        const path = joinPath(folder, name);
         if (isDirectory) return walkAudioFiles(path, fs);
         return Promise.resolve(isFile && isAudioPath(path) ? [path] : []);
       }),

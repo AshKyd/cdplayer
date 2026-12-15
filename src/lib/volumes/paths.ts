@@ -3,11 +3,19 @@
  * them too), so a playlist written on any system resolves the same way.
  */
 
-/** The path with `/` separators and no trailing slash (except for the root `/`). */
+/**
+ * The path with `/` separators and no trailing slash, except for a root: `/`, or a Windows drive's `D:/`. A drive
+ * root keeps its slash because `D:` alone means the current folder on drive D, not its top.
+ */
 export const normalisePath = (path: string): string => {
   const slashed = path.replaceAll("\\", "/");
+  if (/^[a-z]:\/+$/i.test(slashed)) return `${slashed.slice(0, 2)}/`;
   return slashed.length > 1 ? slashed.replace(/\/+$/, "") : slashed;
 };
+
+/** `name` inside `folder`, with one `/` between them, even when `folder` is a root (`/`, `D:/`). */
+export const joinPath = (folder: string, name: string): string =>
+  folder.endsWith("/") ? `${folder}${name}` : `${folder}/${name}`;
 
 /** Removes `.` and empty parts and resolves `..` without touching the disc, so `../` can't climb out of a folder. */
 export const cleanPath = (path: string): string => {

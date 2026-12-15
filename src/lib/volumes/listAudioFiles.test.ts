@@ -72,4 +72,20 @@ describe("listAudioFiles", () => {
     };
     expect(await listAudioFiles(root, unreadable)).toEqual([]);
   });
+
+  it("reads a Windows disc from its drive root, not the drive's current folder", async () => {
+    const folders: Record<string, { name: string; isDirectory: boolean; isFile: boolean }[]> = {
+      "E:/": [
+        { name: "Album", isDirectory: true, isFile: false },
+        { name: "intro.mp3", isDirectory: false, isFile: true },
+      ],
+      "E:/Album": [{ name: "01.mp3", isDirectory: false, isFile: true }],
+    };
+    const windowsDisc: VolumeFileSystem = {
+      readDir: async (folder) => folders[folder] ?? Promise.reject(new Error(`not allowed: ${folder}`)),
+      readFile: async () => new Uint8Array(),
+      exists: async () => false,
+    };
+    expect(await listAudioFiles("E:\\", windowsDisc)).toEqual(["E:/Album/01.mp3", "E:/intro.mp3"]);
+  });
 });
