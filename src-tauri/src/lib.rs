@@ -21,9 +21,29 @@ fn internal_error(message: &str) -> Response<Vec<u8>> {
     protocol::text_response(StatusCode::INTERNAL_SERVER_ERROR, &format!("internal error: {message}"))
 }
 
+/// Brings the main window to the front, for a second launch of the app.
+#[cfg(desktop)]
+fn focus_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        log::warn!("[single-instance] no main window to focus");
+        return;
+    };
+    let result = window.unminimize().and_then(|_| window.show()).and_then(|_| window.set_focus());
+    if let Err(error) = result {
+        log::warn!("[single-instance] couldn't focus the main window: {error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Registered first, as the plugin asks, so a second launch hands over and exits before anything else starts.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        log::debug!("[single-instance] second launch: {}", serde_json::json!({ "args": args, "cwd": cwd }));
+        focus_main_window(app);
+    }));
+    builder
         .plugin(tauri_plugin_opener::init())
         // No static scope: `list_optical_volumes` opens up each mounted disc as it appears.
         .plugin(tauri_plugin_fs::init())

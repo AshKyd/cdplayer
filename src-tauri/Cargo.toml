@@ -33,6 +33,10 @@ symphonia-adapter-libopus = "0.3"
 tauri-plugin-log = "2"
 log = "0.4"
 
+# A second launch (for example from Windows AutoPlay) focuses the open window instead of starting another player.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 # Drive speed ioctls and turning off read-ahead on files (see `volumes/drive_speed`, `files/session.rs`).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
