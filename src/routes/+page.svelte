@@ -27,6 +27,8 @@
   import CoverTheme from "$lib/components/CoverTheme/CoverTheme.svelte";
   import { setWindowFullscreen } from "$lib/window/setWindowFullscreen";
   import { watchWindowFullscreen } from "$lib/window/watchWindowFullscreen";
+  import { tauriWindowControls } from "$lib/window/windowControls";
+  import WindowControls from "$lib/components/WindowControls/WindowControls.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { APP_VERSION } from "$lib/about/buildInfo";
   import UpdateNotification from "$lib/components/UpdateNotification/UpdateNotification.svelte";
@@ -131,8 +133,16 @@
     if (discTrack) void player.playFrom(discTrack);
   };
 
-  /** macOS only: the title bar is hidden and the page runs underneath it (see `titleBarStyle` in tauri.conf.json). */
-  const isMac = navigator.userAgent.includes("Macintosh");
+  /**
+   * macOS: the title bar is an overlay and the page runs underneath it (`titleBarStyle` in tauri.conf.json).
+   * Windows: the window has no native title bar (`decorations` in tauri.windows.conf.json) and the page draws its
+   * own buttons. Linux keeps the native title bar.
+   */
+  const titlebar = navigator.userAgent.includes("Macintosh")
+    ? "mac"
+    : navigator.userAgent.includes("Windows")
+      ? "windows"
+      : "native";
 
   /** The window is fullscreen, so only the visualiser shows. Follows the native window, however it got there. */
   let visualiserOnly = $state(false);
@@ -299,7 +309,7 @@
   visualiserEnabled={settings.visualiserEnabled}  visualiserId={settings.visualiserId}
   {visualiserOnly}
   readWaveform={(target) => active.readWaveform(target)}
-  macTitlebar={isMac}
+  {titlebar}
   onplayrow={({ key }) => playRow(key)}
   onprevious={() => void active.previous()}
   onplaypause={() => void active.playPause()}
@@ -310,6 +320,9 @@
   onseek={(seconds) => void active.seek(seconds)}
   onsettings={() => void openSettingsWindow()}
 >
+  {#snippet windowControls()}
+    <WindowControls api={tauriWindowControls()} />
+  {/snippet}
   {#snippet notices()}
     {#if active.interrupted}
       <InfoBox variant="warning" title="Audio output was interrupted">Press Play to continue.</InfoBox>

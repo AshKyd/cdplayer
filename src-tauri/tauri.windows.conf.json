@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "CD Player",
+        "width": 800,
+        "minWidth": 420,
+        "height": 600,
+        "minHeight": 300,
+        "visible": false,
+        "decorations": false
+      }
+    ]
+  }
+}

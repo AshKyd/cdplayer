@@ -38,9 +38,9 @@ log = "0.4"
 libc = "0.2"
 
 # SCSI pass-through for drive speed on Windows (see `volumes/drive_speed/windows.rs`), and MCI for eject
-# (`disc/eject.rs`). Same version as cd-da-reader's.
+# (`disc/eject.rs`), and the Snap Layouts overlay (`snap_overlay.rs`). Same version as cd-da-reader's.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_IO"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

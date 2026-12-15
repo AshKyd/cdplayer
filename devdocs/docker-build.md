@@ -21,6 +21,7 @@ Step-by-step instructions are in `DEVELOPING.md`.
 - `npm run docker:linux-x64`: the same in `build-out/linux-x64`.
 - `npm run docker:windows`: NSIS `.exe` in `build-out/windows-x64` and `build-out/windows-arm64`.
 - `npm run build:platforms`: all of the above, in that order.
+- `npm run build:windows`: not Docker. On a Windows host, a native x64 NSIS `.exe` in `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`. Needs MSVC Build Tools and the `x86_64-pc-windows-msvc` Rust toolchain. Not part of `build:platforms`, which runs on macOS.
 - `WINDOWS_TARGETS=aarch64-pc-windows-msvc npm run docker:windows` builds only the listed targets.
 
 ## Behaviour

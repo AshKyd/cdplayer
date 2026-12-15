@@ -6,6 +6,7 @@ Running, checking and building the app. For the design, see `devdocs/architectur
 
 - macOS with Node 25+ and Rust (via `rustup`; see below).
 - Docker, for the Linux and Windows builds only.
+- Or, to build Windows natively on a Windows PC: Node 25+, Rust via `rustup` (the default `stable-x86_64-pc-windows-msvc` toolchain), and Visual Studio Build Tools with the "Desktop development with C++" workload. WebView2 ships with Windows 11.
 - Dependencies:
   ```bash
   npm ci
@@ -93,6 +94,7 @@ Runs the builds below in order and stops at the first failure. The macOS build i
 - `npm run docker:linux-arm64`: `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`.
 - `npm run docker:linux-x64`: the same in `build-out/linux-x64`. Runs emulated on Apple Silicon, so it is slow.
 - `npm run docker:windows`: NSIS `.exe` installers in `build-out/windows-x64` and `build-out/windows-arm64`.
+- `npm run build:windows`: on a Windows PC, an x64 NSIS `.exe` installer, built natively without Docker. Output is in `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`. The first run lets Tauri download NSIS.
 
 To build only some Windows targets:
 

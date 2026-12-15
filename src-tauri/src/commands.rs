@@ -1,5 +1,6 @@
 use crate::disc::{Toc, eject, reader::DiscHandle};
 use crate::files::{self, FileRegistry, FileTag, OpenedFile};
+use crate::snap_overlay;
 use crate::volumes::drive_speed::{self, DriveSpeed, OpticalMedia};
 use crate::volumes::optical::{self, OpticalVolume};
 use tauri::{AppHandle, State};
@@ -108,4 +109,17 @@ pub async fn close_audio_file(id: u32, registry: State<'_, FileRegistry>) -> Res
     tauri::async_runtime::spawn_blocking(move || registry.close(id))
         .await
         .map_err(|error| error.to_string())
+}
+
+/// Puts the Snap Layouts overlay over the page's maximise button (`bounds` in CSS pixels). Windows only; does
+/// nothing elsewhere. See `snap_overlay`.
+#[tauri::command]
+pub fn set_snap_overlay(window: tauri::WebviewWindow, bounds: snap_overlay::Bounds) -> Result<(), String> {
+    snap_overlay::set(&window, bounds)
+}
+
+/// Takes the Snap Layouts overlay away, for when the page's maximise button is hidden.
+#[tauri::command]
+pub fn remove_snap_overlay(window: tauri::WebviewWindow) -> Result<(), String> {
+    snap_overlay::remove(&window)
 }

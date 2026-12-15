@@ -61,8 +61,14 @@
     readWaveform?: (target: Uint8Array<ArrayBuffer>) => boolean;
     /** Sizes the player to its parent container instead of the full viewport, for embedded previews. */
     contained?: boolean;
-    /** Leaves top padding and enables Tauri drag-region for the overlay macOS titlebar. */
-    macTitlebar?: boolean;
+    /**
+     * Who draws the title bar. `mac`: the overlay title bar, with room left for the traffic lights. `windows`: no
+     * native title bar; room is left for `windowControls`, drawn in the top right corner. Both make bare parts of
+     * the page drag the window. `native` (default): the OS title bar sits above the page.
+     */
+    titlebar?: "mac" | "windows" | "native";
+    /** The minimise, maximise and close buttons, for `titlebar="windows"`. Hidden in visualiser-only mode. */
+    windowControls?: Snippet;
     /** Keeps only the play/pause button interactive; all other player controls stay visible but inert. */
     playPauseOnly?: boolean;
     /** Offers the eject button: paused or stopped, with a disc in the drive. */
@@ -111,7 +117,8 @@
     externalVisualiser = false,
     readWaveform = silentWaveform,
     contained = false,
-    macTitlebar = false,
+    titlebar = "native",
+    windowControls,
     playPauseOnly = false,
     canEject = false,
     ejecting = false,
@@ -155,16 +162,17 @@
   {/if}
 
   <!--
-    In the standalone desktop window, `<main>` is the document landmark and on macOS drags the window by any bare area.
-    When embedded (`contained`), a `<div>` avoids nesting a second `<main>` inside the host page.
+    In the standalone desktop window, `<main>` is the document landmark and, without a native title bar, drags the
+    window by any bare area. When embedded (`contained`), a `<div>` avoids nesting a second `<main>` inside the host page.
   -->
   <svelte:element
     this={contained ? "div" : "main"}
     class="player-chrome"
     class:contained
     class:hidden={visualiserOnly}
-    class:mac={macTitlebar}
-    data-tauri-drag-region={macTitlebar ? "" : undefined}
+    class:mac={titlebar === "mac"}
+    class:windows={titlebar === "windows"}
+    data-tauri-drag-region={titlebar === "native" ? undefined : ""}
   >
     {#if showPlaylist && hasPlaylist && playlistVisible}
       <section class="playlist-panel" transition:riseFade>
@@ -211,6 +219,11 @@
   </svelte:element>
 
   {@render overlay?.()}
+
+  <!-- Last, so the buttons stay on top of the full-size cover too, like a native title bar. -->
+  {#if titlebar === "windows" && windowControls && !visualiserOnly}
+    <div class="window-controls" class:over-visualiser={visualiserEnabled}>{@render windowControls()}</div>
+  {/if}
 </div>
 
 <style>
@@ -283,6 +296,24 @@
    */
   .player-chrome.mac {
     padding-top: 2.25rem;
+  }
+
+  /* Leaves room for the 32px caption buttons, which sit over the page in the top right corner. */
+  .player-chrome.windows {
+    padding-top: calc(32px + 0.25rem);
+  }
+
+  .window-controls {
+    position: absolute;
+    top: 0;
+    right: 0;
+    /* Above the full-size cover (`CoverViewer`, 10). */
+    z-index: 11;
+  }
+
+  /* The strip above the playlist shows the bare visualiser, which is drawn on black in either theme. */
+  .window-controls.over-visualiser {
+    --window-controls-fg: #fff;
   }
 
   /* The bottom of the window is frosted glass, edge to edge, with a faint line along its top. */
