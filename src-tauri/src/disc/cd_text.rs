@@ -7,7 +7,7 @@
 //! - Linux and Windows: the READ TOC command through the SCSI transports in `volumes::drive_speed`.
 //!
 //! The reply is read in two steps, header first for its length, since some drives refuse a longer allocation
-//! length than they have data for. Untested on Linux and Windows drives.
+//! length than they have data for. Untested on Linux drives; works on one Windows drive.
 
 use std::time::Instant;
 

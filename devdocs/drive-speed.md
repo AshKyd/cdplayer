@@ -54,7 +54,8 @@ Every step goes to the debug log ([debug-log.md](debug-log.md)) under `[drive-sp
 ## Limits
 
 - Tested by hand on macOS only, with an ASUS BC-12D2HT and a DVD-R: it ignores 1x and rounds 4x down to 2.1x (2770 KB/s), and the read-back matches the measured read rate.
-- Linux and Windows have not been run on a drive. Linux needs read-write access to `/dev/srN` (the `cdrom` group) for the speed commands.
+- Windows, with the same drive and an audio CD, without admin rights: GET CONFIGURATION, SET CD SPEED and GET PERFORMANCE all work. It takes 4x, but only reports a speed back once set to its own speed (4762 KB/s), so a slowed read is unverified.
+- Linux has not been run on a drive. It needs read-write access to `/dev/srN` (the `cdrom` group) for the speed commands.
 - A DVD's slowest speed is still far faster than an MP3 needs, so the drive still idles between reads, only at a lower speed.
 - A seek after the first file needs no speed change, so it is as quiet as steady play. The first search for a disc's speed still re-spins the drive once per rung.
 - macOS reads the disc to mount it before the app can see it, and the app only checks for discs every few seconds (`VolumeWatcher`), so the drive still runs at full speed briefly when a disc goes in.

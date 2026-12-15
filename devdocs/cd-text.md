@@ -41,7 +41,7 @@ Rust only fetches the raw bytes. Parsing is JS.
 
 ## Limits
 
-- Untested on Linux and Windows drives.
+- Untested on Linux drives. On Windows, one drive (ASUS BC-12D2HT) returned a disc's 688-byte reply without admin rights.
 - No cover or year: CD-Text has neither.
 - CD-Text is not cached. It is read again each time the disc is found and MusicBrainz misses.
 

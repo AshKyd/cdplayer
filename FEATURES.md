@@ -103,11 +103,10 @@ See [docker-build.md](devdocs/docker-build.md), [app-icons.md](devdocs/app-icons
 
 ## Not supported yet
 
-- Volume, stop, repeat and shuffle.
+- Stop, repeat and shuffle.
 - Choosing between several matching MusicBrainz releases.
-- CD-TEXT.
 - A custom `User-Agent` for MusicBrainz.
 - Saving or reordering file playlists.
 - Cover art for files.
 - Retrying failed scrobbles.
-- Windows and Linux are untested on real drives.
+- Linux is untested on real drives. Windows has been tried with one drive and an audio CD (reading, CD-Text, drive speed), but not eject or data/MP3 discs.
