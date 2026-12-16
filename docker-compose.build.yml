@@ -1,4 +1,5 @@
 # Each architecture has its own image and volumes: node_modules and the Cargo target dir hold native binaries.
+# Images are built by scripts/dockerBuild/dockerBuild.ts with buildx for each service's `platform`, not by Compose.
 x-build: &build
   # Fewer parallel rustc jobs keeps peak memory down; a SIGKILL during the build means the VM ran out of RAM
   environment:
@@ -8,10 +9,12 @@ x-build: &build
     - ./build-out:/out
 
 services:
+  # Linux builds on Ubuntu 22.04 (linux.Dockerfile) so the packages run on older distros too.
+  # The target volumes are named for the base: objects built on another base could need a newer glibc.
   build-linux-arm64:
     <<: *build
-    image: cdplayer-build:arm64
-    build: {context: docker/build, platforms: [linux/arm64]}
+    image: cdplayer-build:linux-arm64
+    build: {context: docker/build, dockerfile: linux.Dockerfile}
     platform: linux/arm64
     container_name: cdplayer-build-linux-arm64
     command: linux
@@ -19,13 +22,13 @@ services:
       - .:/app
       - ./build-out:/out
       - node_modules_arm64:/app/node_modules
-      - target_arm64:/cache/target
+      - target_jammy_arm64:/cache/target
       - cargo_registry_arm64:/home/node/.cargo/registry
 
   build-linux-x64:
     <<: *build
-    image: cdplayer-build:x64
-    build: {context: docker/build, platforms: [linux/amd64]}
+    image: cdplayer-build:linux-x64
+    build: {context: docker/build, dockerfile: linux.Dockerfile}
     platform: linux/amd64
     container_name: cdplayer-build-linux-x64
     command: linux
@@ -33,14 +36,14 @@ services:
       - .:/app
       - ./build-out:/out
       - node_modules_x64:/app/node_modules
-      - target_x64:/cache/target
+      - target_jammy_x64:/cache/target
       - cargo_registry_x64:/home/node/.cargo/registry
 
-  # Cross-compiles both Windows targets, so it runs on the native (arm64) image
+  # Cross-compiles both Windows targets, so it runs natively on arm64
   build-windows:
     <<: *build
-    image: cdplayer-build:arm64
-    build: {context: docker/build, platforms: [linux/arm64]}
+    image: cdplayer-build:windows
+    build: {context: docker/build, dockerfile: windows.Dockerfile}
     platform: linux/arm64
     container_name: cdplayer-build-windows
     command: windows
@@ -59,8 +62,8 @@ volumes:
   node_modules_arm64:
   node_modules_x64:
   node_modules_windows:
-  target_arm64:
-  target_x64:
+  target_jammy_arm64:
+  target_jammy_x64:
   target_windows:
   xwin:
   cargo_registry_arm64:

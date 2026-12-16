@@ -15,6 +15,13 @@ export default defineConfig(() => ({
     __BUILD_DATE__: JSON.stringify(new Date().toISOString()),
   },
 
+  // The oldest webview we support is Linux's WebKitGTK 2.50 (Ubuntu 22.04), roughly Safari 26.0. Syntax and CSS
+  // newer than that are rewritten; newer APIs are not, so check them by hand (devdocs/webview-support.md).
+  // Windows' WebView2 is an up-to-date Chromium.
+  build: {
+    target: ["safari26"],
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

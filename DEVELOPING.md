@@ -5,7 +5,7 @@ Running, checking and building the app. For the design, see `devdocs/architectur
 ## Requirements
 
 - macOS with Node 25+ and Rust (via `rustup`; see below).
-- Docker, for the Linux and Windows builds only.
+- Docker and buildx, for the Linux and Windows builds only. With Colima, `brew install docker-buildx` is enough: the build scripts find Homebrew's buildx and run it directly, so no Docker config changes are needed. The x64 Linux build needs x64 emulation: Docker Desktop has it, and Colima needs `--vm-type vz --vz-rosetta`.
 - Or, to build Windows natively on a Windows PC: Node 25+, Rust via `rustup` (the default `stable-x86_64-pc-windows-msvc` toolchain), and Visual Studio Build Tools with the "Desktop development with C++" workload. WebView2 ships with Windows 11.
 - Dependencies:
   ```bash
@@ -90,21 +90,26 @@ Runs the builds below in order and stops at the first failure. The macOS build i
 
 ### Build one platform
 
-- `npm run build:mac`: universal (arm64 + x86_64) macOS bundle, signed, not notarised. Output is in `src-tauri/target/universal-apple-darwin/release/bundle`. See "Notarising a release".
-- `npm run docker:linux-arm64`: `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`.
-- `npm run docker:linux-x64`: the same in `build-out/linux-x64`. Runs emulated on Apple Silicon, so it is slow.
-- `npm run docker:windows`: NSIS `.exe` installers in `build-out/windows-x64` and `build-out/windows-arm64`.
-- `npm run build:windows`: on a Windows PC, an x64 NSIS `.exe` installer, built natively without Docker. Output is in `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`. The first run lets Tauri download NSIS.
+- `npm run build:mac`: universal (arm64 + x86_64) macOS bundle, signed, not notarised. Output is in `src-tauri/target/universal-apple-darwin/release/bundle`. See "Notarising a release". Runs on macOS only; elsewhere it stops with an error.
+- `npm run build:linux`: in Docker, `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`, then `build-out/linux-x64`. The x64 build runs emulated on Apple Silicon, so it is slow.
+- `npm run build:windows`: in Docker, NSIS `.exe` installers in `build-out/windows-x64` and `build-out/windows-arm64`.
 
 To build only some Windows targets:
 
 ```bash
-WINDOWS_TARGETS=aarch64-pc-windows-msvc npm run docker:windows
+WINDOWS_TARGETS=aarch64-pc-windows-msvc npm run build:windows
+```
+
+To build only one Linux architecture:
+
+```bash
+node scripts/dockerBuild/dockerBuild.ts build-linux-arm64
 ```
 
 ### Build notes
 
-- If a Docker build dies with `signal: 9, SIGKILL`, the Docker VM ran out of memory. Give Docker Desktop more RAM (8 GB or more; Settings > Resources). Builds use 2 parallel Cargo jobs by default. Change it with `CARGO_BUILD_JOBS=1 npm run docker:linux-arm64`.
+- If a Docker build dies with `signal: 9, SIGKILL`, the Docker VM ran out of memory. Give it more RAM (8 GB or more): Docker Desktop's Settings > Resources, or `colima start --memory 8`. Builds use 2 parallel Cargo jobs by default. Change it with `CARGO_BUILD_JOBS=1 npm run build:linux`.
+- `image ... does not provide the specified platform (linux/amd64)` means the x64 image was built as arm64 by Docker's classic builder, for example by `docker compose ... --build`. Run `docker image rm cdplayer-build:linux-x64`, then build with `npm run build:linux`, which uses buildx.
 - `build:mac` sets `CI=true` so the `.dmg` step skips its Finder AppleScript styling, which fails on recent macOS (`Finder got an error ... (-10006)`). The `.dmg` has no custom window layout.
 - Windows and Linux have no universal package. Each architecture gets its own.
 - The first Docker run builds the image and downloads the Windows SDK. This takes several minutes. Later runs reuse cached volumes.

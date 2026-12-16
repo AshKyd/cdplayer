@@ -456,6 +456,7 @@ dependencies = [
  "cd-da-reader",
  "libc",
  "log",
+ "opusic-sys",
  "serde",
  "serde_json",
  "symphonia",

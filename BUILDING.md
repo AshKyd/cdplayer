@@ -109,20 +109,25 @@ and commit `src-tauri/icons`. See `devdocs/app-icons.md`.
 
 ## Build one platform
 
-- `npm run build:mac`: universal (arm64 + x86_64) macOS bundle, signed, not notarised. Output is in `src-tauri/target/universal-apple-darwin/release/bundle`. See "Notarising a release".
-- `npm run docker:linux-arm64`: `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`.
-- `npm run docker:linux-x64`: the same in `build-out/linux-x64`. Runs emulated on Apple Silicon, so it is slow.
-- `npm run docker:windows`: NSIS `.exe` installers in `build-out/windows-x64` and `build-out/windows-arm64`.
+- `npm run build:mac`: universal (arm64 + x86_64) macOS bundle, signed, not notarised. Output is in `src-tauri/target/universal-apple-darwin/release/bundle`. See "Notarising a release". Runs on macOS only; elsewhere it stops with an error.
+- `npm run build:linux`: in Docker, `.deb`, `.rpm`, `.AppImage` in `build-out/linux-arm64`, then `build-out/linux-x64`. The x64 build runs emulated on Apple Silicon, so it is slow.
+- `npm run build:windows`: in Docker, NSIS `.exe` installers in `build-out/windows-x64` and `build-out/windows-arm64`.
 
 To build only some Windows targets:
 
 ```bash
-WINDOWS_TARGETS=aarch64-pc-windows-msvc npm run docker:windows
+WINDOWS_TARGETS=aarch64-pc-windows-msvc npm run build:windows
+```
+
+To build only one Linux architecture:
+
+```bash
+node scripts/dockerBuild/dockerBuild.ts build-linux-arm64
 ```
 
 ## Notes
 
-- If a Docker build dies with `signal: 9, SIGKILL`, the Docker VM ran out of memory. Give Docker Desktop more RAM (8 GB or more; Settings > Resources). Builds use 2 parallel Cargo jobs by default. Change it with `CARGO_BUILD_JOBS=1 npm run docker:linux-arm64`.
+- If a Docker build dies with `signal: 9, SIGKILL`, the Docker VM ran out of memory. Give Docker Desktop more RAM (8 GB or more; Settings > Resources). Builds use 2 parallel Cargo jobs by default. Change it with `CARGO_BUILD_JOBS=1 npm run build:linux`.
 - `build:mac` sets `CI=true` so the `.dmg` step skips its Finder AppleScript styling, which fails on recent macOS (`Finder got an error ... (-10006)`). The `.dmg` has no custom window layout.
 - Windows and Linux have no universal package. Each architecture gets its own.
 - The first Docker run builds the image and downloads the Windows SDK. This takes several minutes. Later runs reuse cached volumes.

@@ -46,6 +46,12 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Media_Multimedia", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_IscsiDisc", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
+# libopus's NEON code does not build for Windows ARM64 with clang-cl (cargo-xwin): its runtime CPU detection
+# (`celt/arm/armcpu.c`) uses MSVC's `__emit`, and with detection off its CMake never declares the NEON functions.
+# `no-simd` builds plain C instead, which is fast enough for decoding. Same version symphonia-adapter-libopus uses.
+[target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
+opusic-sys = { version = "0.7", features = ["no-simd"] }
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1

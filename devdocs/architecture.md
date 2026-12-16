@@ -73,7 +73,8 @@ The frontend handles playback, gapless transitions, and visualizations, treating
 * **Audio files:** The `FilePlayer` class ([file-player.md](file-player.md)) plays files as a playlist. Rust opens and decodes them with symphonia and serves 44.1 kHz stereo PCM over a `file-track` protocol ([file-decoder.md](file-decoder.md)); this is the one place decoding is not JS, because WebKit's own decoders fail on some formats and JS/WASM decoding blocked the main thread. The `FileDrop` component ([file-drop.md](file-drop.md)) takes files dropped on the window. Rust returns every tag in a file (`get_metadata`) and the JS side picks the title, artist and so on ([file-metadata.md](file-metadata.md)). The last MP3 disc's tags and lengths are cached in IndexedDB, so the same disc isn't read again.
 
 ### 3.3. Build tooling
-* **Docker build:** Linux and Windows bundles are built from macOS in a container ([docker-build.md](docker-build.md)).
+* **Docker build:** Linux and Windows bundles are built from macOS in a container ([docker-build.md](docker-build.md)). Linux builds on Ubuntu 22.04 so the packages need only glibc 2.35.
+* **Webview support:** The frontend is built for Safari 26.0, the oldest webview we ship with (WebKitGTK 2.50 in the AppImage) ([webview-support.md](webview-support.md)).
 * **App icons:** `npm run icons` builds `src-tauri/icons` from a default source and a separate macOS source, including a compiled Icon Composer icon (`Assets.car`) for macOS 26+ ([app-icons.md](app-icons.md)).
 * **Release:** `npm run release:*` bumps the version, builds and notarises, gathers the bundles and makes a draft GitHub release ([release.md](release.md)).
 

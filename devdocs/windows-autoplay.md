@@ -41,11 +41,9 @@ HKLM\SOFTWARE\Classes\CDPlayer.AutoPlay\shell\play\command
 - The alternative to ProgID/verb is a COM `DropTarget` handler (`IDropTarget`). It needs a COM server in Rust and is not worth it for us.
 
 ### Installer
-- Tauri's bundle targets are `"all"`, so Windows builds both NSIS and MSI. Both would need the keys:
-  - NSIS: `bundle.windows.nsis.installerHooks` with `NSIS_HOOK_POSTINSTALL` / `NSIS_HOOK_PREUNINSTALL` writing and deleting the keys.
-  - WiX/MSI: a fragment added through `bundle.windows.wix.fragmentPaths` and `componentRefs`.
+- Windows builds NSIS only (`bundle.targets` in `src-tauri/tauri.windows.conf.json`). The installer would write the keys through `bundle.windows.nsis.installerHooks`, with `NSIS_HOOK_POSTINSTALL` / `NSIS_HOOK_PREUNINSTALL` writing and deleting them.
 - Uninstall must remove every key it added.
-- **HKLM vs HKCU:** Microsoft's docs use HKLM, which needs an elevated (per-machine) install. Tauri's NSIS installer defaults to per-user. Whether Windows reads handlers from `HKCU\...\AutoplayHandlers\Handlers` and `EventHandlers` is unverified; test it before choosing. If it does not, the NSIS install mode has to change to per-machine, or AutoPlay is MSI-only.
+- **HKLM vs HKCU:** Microsoft's docs use HKLM, which needs an elevated (per-machine) install. Tauri's NSIS installer defaults to per-user. Whether Windows reads handlers from `HKCU\...\AutoplayHandlers\Handlers` and `EventHandlers` is unverified; test it before choosing. If it does not, the NSIS install mode has to change to per-machine (`bundle.windows.nsis.installMode`).
 - No Rust command is needed to register. Registering from the app at runtime is possible but would need admin for HKLM and would leave keys behind on uninstall, so the installer is the right place.
 
 ## Launch path (what the app would do)
