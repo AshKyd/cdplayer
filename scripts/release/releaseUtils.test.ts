@@ -113,12 +113,16 @@ describe("assetNameFor", () => {
 });
 
 describe("findMissingPlatforms", () => {
-  it("lists platforms with no asset", () => {
-    expect(findMissingPlatforms(["cdplayer_0.2.0_macos-universal.dmg", "cdplayer_0.2.0_linux-arm64.deb"])).toEqual([
-      "linux-x64",
-      "windows-x64",
-      "windows-arm64",
-    ]);
+  it("splits platforms with no asset into required and optional", () => {
+    expect(findMissingPlatforms(["cdplayer_0.2.0_macos-universal.dmg", "cdplayer_0.2.0_linux-arm64.deb"])).toEqual({
+      missingRequired: ["windows-x64", "windows-arm64"],
+      missingOptional: ["linux-x64"],
+    });
+  });
+
+  it("reports nothing required when macOS and both Windows builds are present", () => {
+    const assetNames = ["cdplayer_0.2.0_macos-universal.dmg", "cdplayer_0.2.0_windows-x64-setup.exe", "cdplayer_0.2.0_windows-arm64-setup.exe"];
+    expect(findMissingPlatforms(assetNames)).toEqual({ missingRequired: [], missingOptional: ["linux-arm64", "linux-x64"] });
   });
 });
 

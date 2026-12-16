@@ -8,7 +8,8 @@
  *   `version` lifecycle script, between bumping `package.json` and making the release commit.
  *   `tauri.conf.json` reads the version from `package.json` itself.
  * - `collect`: copies this version's bundles into `release/v<version>/assets` with one naming scheme,
- *   writes `SHA256SUMS` and drafts `notes.md` from the commits since the last tag. `--partial` allows missing platforms.
+ *   writes `SHA256SUMS` and drafts `notes.md` from the commits since the last tag. macOS and Windows are required
+ *   (`--partial` allows them to be missing); Linux is added when built.
  * - `publish`: pushes `main` and the tag, then creates a draft GitHub release with the assets and notes.
  *   The draft is published by hand on GitHub, after a look over.
  */
@@ -100,10 +101,11 @@ const collect = async (flags: string[]) => {
   const duplicateNames = assets.map(({ name }) => name).filter((name, index, names) => names.indexOf(name) !== index);
   if (duplicateNames.length) throw new Error(`More than one bundle for ${[...new Set(duplicateNames)].join(", ")}.`);
 
-  const missingPlatforms = findMissingPlatforms(assets.map(({ name }) => name));
-  if (missingPlatforms.length && !flags.includes("--partial")) {
-    throw new Error(`No ${version} bundles for ${missingPlatforms.join(", ")}. Build them, or pass --partial to skip them.`);
+  const { missingRequired, missingOptional } = findMissingPlatforms(assets.map(({ name }) => name));
+  if (missingRequired.length && !flags.includes("--partial")) {
+    throw new Error(`No ${version} bundles for ${missingRequired.join(", ")}. Build them, or pass --partial to skip them.`);
   }
+  const missingPlatforms = [...missingRequired, ...missingOptional];
 
   // A stapled ticket lets Gatekeeper pass the .dmg offline. Without it, downloads are blocked on other Macs.
   const macAsset = assets.find(({ name }) => name.endsWith(".dmg"));

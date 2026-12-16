@@ -2,8 +2,11 @@
 
 import { dmgFolder } from "../notariseMac/notariseMacUtils.ts";
 
-/** Every platform a release should ship. `collect` stops if one is missing (unless `--partial`). */
-export const releasePlatforms = ["macos-universal", "linux-arm64", "linux-x64", "windows-x64", "windows-arm64"] as const;
+/** Platforms every release ships. `collect` stops if one is missing (unless `--partial`). */
+export const requiredReleasePlatforms = ["macos-universal", "windows-x64", "windows-arm64"] as const;
+
+/** Platforms added when built, but not required yet: `collect` lists them as missing and carries on. */
+export const optionalReleasePlatforms = ["linux-arm64", "linux-x64"] as const;
 
 /** Folder that holds each version's assets and notes: `release/v1.2.3/assets`, `release/v1.2.3/notes.md`. */
 export const releaseFolder = "release";
@@ -54,7 +57,8 @@ const assetEndings = [
  * Tauri names bundles differently per format (`cdplayer_1.2.3_arm64.deb`, `cdplayer-1.2.3-1.aarch64.rpm`,
  * `cdplayer_1.2.3_x64-setup.exe`), so every asset is renamed to `cdplayer_<version>_<platform><ending>`.
  * The platform comes from the folder (`build-out/linux-arm64/…`), not the file name.
- * `build-out` keeps bundles from earlier versions, so files without this version in their name are skipped.
+ * Each build clears its own `build-out` folder, but a platform that wasn't rebuilt still holds an earlier
+ * version, so files without this version in their name are skipped.
  */
 export const assetNameFor = ({ path, version }: { path: string; version: string }) => {
   const fileName = path.split("/").at(-1) ?? "";
@@ -67,9 +71,14 @@ export const assetNameFor = ({ path, version }: { path: string; version: string 
   return `cdplayer_${version}_${platform}${ending.assetEnding}`;
 };
 
-/** Platforms with no asset, so a release isn't published with a build quietly missing. */
-export const findMissingPlatforms = (assetNames: string[]) =>
-  releasePlatforms.filter((platform) => !assetNames.some((name) => name.includes(`_${platform}`)));
+/** Platforms with no asset, split into required and optional, so a release isn't published with a build quietly missing. */
+export const findMissingPlatforms = (assetNames: string[]) => {
+  const isMissing = (platform: string) => !assetNames.some((name) => name.includes(`_${platform}`));
+  return {
+    missingRequired: requiredReleasePlatforms.filter(isMissing),
+    missingOptional: optionalReleasePlatforms.filter(isMissing),
+  };
+};
 
 /** `SHA256SUMS` in the format `shasum -a 256 -c` reads: `<hash>  <name>` per line. */
 export const formatChecksums = (checksums: { name: string; sha256: string }[]) =>

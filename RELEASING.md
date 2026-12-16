@@ -11,16 +11,16 @@ Details: `devdocs/release.md`.
    npm run release:bump -- 0.2.0
    ```
    This checks the tree is clean and on `main`, runs the tests and the licence check, sets the version in `package.json`, `Cargo.toml` and `Cargo.lock`, and makes a `chore: release v<version>` commit and a `v<version>` tag. Nothing is pushed.
-2. Build macOS and send the `.dmg` to Apple:
+2. Build macOS, send the `.dmg` to Apple, then build the Windows x64 and ARM64 installers in Docker:
    ```bash
    npm run release:build
    ```
-   Releases are macOS only for now. To add Linux or Windows bundles, build them with the `docker:*` scripts (`BUILDING.md`) before collecting.
+   Docker must be running. To add Linux bundles, run `npm run build:linux` before collecting.
 3. Staple the `.dmg` and gather the files:
    ```bash
    npm run release:collect
    ```
-   If Apple hasn't finished, it stops and says so. Run it again later. The files go to `release/v<version>/assets`, with a `SHA256SUMS`. Platforms with no bundle are listed as missing and left out.
+   If Apple hasn't finished, it stops and says so. Run it again later. The files go to `release/v<version>/assets`, with a `SHA256SUMS`. It stops if the macOS or either Windows bundle is missing. Missing Linux bundles are listed and left out.
 4. Edit the release notes in `release/v<version>/notes.md`. They're drafted from the `feat:` and `bug:` commits since the last tag. Keep your text above the `---` footer that links to the download page; `publish` puts the footer back if it's removed.
 5. Push and make a draft GitHub release:
    ```bash
