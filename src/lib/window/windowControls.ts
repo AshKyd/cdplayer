@@ -1,19 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { createLogger } from "$lib/debugLog/debugLog";
-import type { SnapOverlayBridge } from "./snapOverlay";
+import { createLogger } from "../debugLog/debugLog";
+import type { WindowControlsApi } from "./windowControlsTypes";
+
+export type { WindowControlsApi };
 
 const log = createLogger("window-controls");
-
-/** The Tauri side of our own title bar buttons (Windows, where the main window has no native title bar). */
-export interface WindowControlsApi {
-  minimize(): Promise<void>;
-  toggleMaximize(): Promise<void>;
-  close(): Promise<void>;
-  /** Calls `onChange` with whether the window is maximised, now and after every change. Returns a function that stops. */
-  watchMaximized(onChange: (maximized: boolean) => void): Promise<() => void>;
-  snapOverlay: SnapOverlayBridge;
-}
 
 const logged = (action: string, run: () => Promise<void>) => async () => {
   log.debug(action, {});

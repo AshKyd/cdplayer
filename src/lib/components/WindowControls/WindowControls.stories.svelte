@@ -43,17 +43,48 @@
   };
 </script>
 
-<!-- Laid out like the app's main window: the buttons in the top right corner, over the page. -->
-<Story name="Interactive" asChild parameters={{ layout: "fullscreen" }}>
+<!-- Laid out like the app's main window on Windows: the buttons in the top right corner, over the page. -->
+<Story name="Windows" asChild parameters={{ layout: "fullscreen" }}>
   <UIRoot>
     <div class="window">
-      <div class="controls"><WindowControls api={fakeApi} snapLayouts={false} /></div>
+      <div class="controls windows"><WindowControls platform="windows" api={fakeApi} snapLayouts={false} /></div>
       <p>Hover and press the buttons. Click outside the frame to see them dim as an inactive window.</p>
       <ul>
         {#each actions as { id, action } (id)}
           <li>{action}</li>
         {/each}
       </ul>
+    </div>
+  </UIRoot>
+</Story>
+
+<!-- Laid out like the app's main window on macOS: traffic lights in the top left corner, over the page. -->
+<Story name="Mac" asChild parameters={{ layout: "fullscreen" }}>
+  <UIRoot>
+    <div class="window">
+      <div class="controls mac"><WindowControls platform="mac" api={fakeApi} /></div>
+      <p>Hover the traffic lights to reveal glyphs, or click outside the frame to see them dim.</p>
+      <ul>
+        {#each actions as { id, action } (id)}
+          <li>{action}</li>
+        {/each}
+      </ul>
+    </div>
+  </UIRoot>
+</Story>
+
+<!-- Decorative preview (no `api`), as embedded on cdplayer.app over the dark visualiser. -->
+<Story name="Embed previews" asChild>
+  <UIRoot>
+    <div class="previews">
+      <div class="preview-frame">
+        <div class="controls mac"><WindowControls platform="mac" /></div>
+        <span class="label">macOS (default)</span>
+      </div>
+      <div class="preview-frame">
+        <div class="controls windows"><WindowControls platform="windows" /></div>
+        <span class="label">Windows</span>
+      </div>
     </div>
   </UIRoot>
 </Story>
@@ -68,7 +99,36 @@
 
   .controls {
     position: absolute;
+  }
+
+  .controls.windows {
     top: 0;
     right: 0;
+  }
+
+  .controls.mac {
+    top: 0.65rem;
+    left: 0.85rem;
+  }
+
+  .previews {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 1rem;
+  }
+
+  .preview-frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 8rem;
+    border-radius: 14px;
+    background: #0d1017;
+    --window-controls-fg: #fff;
+  }
+
+  .label {
+    font-size: 0.85rem;
+    color: rgb(255 255 255 / 0.72);
   }
 </style>

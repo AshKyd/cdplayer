@@ -303,6 +303,10 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
+{#snippet windowsControls()}
+  <WindowControls api={tauriWindowControls()} />
+{/snippet}
+
 <PlayerView
   metadata={filesMode ? null : player.metadata}
   message={albumPlaceholder}
@@ -327,6 +331,7 @@
   {visualiserOnly}
   readWaveform={(target) => active.readWaveform(target)}
   {titlebar}
+  windowControls={titlebar === "windows" ? windowsControls : undefined}
   onplayrow={({ key }) => playRow(key)}
   onprevious={() => void active.previous()}
   onplaypause={() => void active.playPause()}
@@ -337,9 +342,6 @@
   onseek={(seconds) => void active.seek(seconds)}
   onsettings={() => void openSettingsWindow()}
 >
-  {#snippet windowControls()}
-    <WindowControls api={tauriWindowControls()} />
-  {/snippet}
   {#snippet notices()}
     {#if active.interrupted}
       <InfoBox variant="warning" title="Audio output was interrupted">Press Play to continue.</InfoBox>

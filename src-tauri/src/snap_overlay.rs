@@ -10,7 +10,9 @@
 use tauri::{Runtime, WebviewWindow};
 
 /// Where the page's maximise button is, in CSS pixels from the top left of the window.
+/// Only the Windows overlay reads the fields; elsewhere they are deserialised and dropped.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct Bounds {
     pub x: f64,
     pub y: f64,

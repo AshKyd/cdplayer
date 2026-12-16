@@ -58,6 +58,11 @@
       "types": "./src/lib/components/Visualiser/Visualiser.svelte",
       "default": "./src/lib/components/Visualiser/Visualiser.svelte"
     },
+    "./components/WindowControls": {
+      "svelte": "./src/lib/components/WindowControls/WindowControls.svelte",
+      "types": "./src/lib/components/WindowControls/WindowControls.svelte",
+      "default": "./src/lib/components/WindowControls/WindowControls.svelte"
+    },
     "./visualisers/visualiserCatalogue": {
       "types": "./src/lib/visualisers/visualiserCatalogue.ts",
       "default": "./src/lib/visualisers/visualiserCatalogue.ts"

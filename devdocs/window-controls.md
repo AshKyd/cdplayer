@@ -11,9 +11,9 @@ Our own title bar on Windows: the main window has no native title bar, and the p
 - `src-tauri/src/snap_overlay.rs`, `commands.rs`: `set_snap_overlay` and `remove_snap_overlay`.
 - `src/lib/window/windowControls.ts`: `tauriWindowControls()`, the Tauri side (`WindowControlsApi`).
 - `src/lib/window/snapOverlay.ts`: `trackSnapOverlay()`, which keeps the overlay over the button and passes its events on.
-- `src/lib/components/WindowControls/WindowControls.svelte` and `.stories.svelte`: the buttons, and a story with a fake API.
-- `src/lib/components/PlayerView/PlayerView.svelte`: `titlebar="windows"` leaves 32px at the top, makes `main` a drag region and draws the `windowControls` snippet top right.
-- `src/routes/+page.svelte`: picks `titlebar` from the user agent and passes `<WindowControls api={tauriWindowControls()} />`.
+- `src/lib/components/WindowControls/WindowControls.svelte` and `.stories.svelte`: the buttons (`platform="windows"` or `platform="mac"`, interactive with `api` or decorative without it), and stories for both styles.
+- `src/lib/components/PlayerView/PlayerView.svelte`: `titlebar="windows"` leaves 32px at the top, makes `main` a drag region and draws the `windowControls` snippet top right; `titlebar="mac"` leaves room for traffic lights and draws `windowControls` top left when provided (used by website previews; macOS desktop uses native traffic lights).
+- `src/routes/+page.svelte`: picks `titlebar` from the user agent and passes `<WindowControls api={tauriWindowControls()} />` on Windows.
 
 ## Behaviour
 

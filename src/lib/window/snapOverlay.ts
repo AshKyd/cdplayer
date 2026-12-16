@@ -1,4 +1,4 @@
-import { createLogger } from "$lib/debugLog/debugLog";
+import { createLogger } from "../debugLog/debugLog";
 
 const log = createLogger("snap-overlay");
 

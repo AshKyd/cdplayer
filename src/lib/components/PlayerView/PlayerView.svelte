@@ -67,7 +67,7 @@
      * the page drag the window. `native` (default): the OS title bar sits above the page.
      */
     titlebar?: "mac" | "windows" | "native";
-    /** The minimise, maximise and close buttons, for `titlebar="windows"`. Hidden in visualiser-only mode. */
+    /** The window buttons, drawn top right for `titlebar="windows"` or top left for `titlebar="mac"`. Hidden in visualiser-only mode. */
     windowControls?: Snippet;
     /** Keeps only the play/pause button interactive; all other player controls stay visible but inert. */
     playPauseOnly?: boolean;
@@ -221,8 +221,10 @@
   {@render overlay?.()}
 
   <!-- Last, so the buttons stay on top of the full-size cover too, like a native title bar. -->
-  {#if titlebar === "windows" && windowControls && !visualiserOnly}
-    <div class="window-controls" class:over-visualiser={visualiserEnabled}>{@render windowControls()}</div>
+  {#if (titlebar === "windows" || titlebar === "mac") && windowControls && !visualiserOnly}
+    <div class={["window-controls", titlebar]} class:over-visualiser={visualiserEnabled}>
+      {@render windowControls()}
+    </div>
   {/if}
 </div>
 
@@ -305,10 +307,18 @@
 
   .window-controls {
     position: absolute;
-    top: 0;
-    right: 0;
     /* Above the full-size cover (`CoverViewer`, 10). */
     z-index: 11;
+  }
+
+  .window-controls.windows {
+    top: 0;
+    right: 0;
+  }
+
+  .window-controls.mac {
+    top: 0.65rem;
+    left: 0.85rem;
   }
 
   /* The strip above the playlist shows the bare visualiser, which is drawn on black in either theme. */

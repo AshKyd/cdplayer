@@ -14,7 +14,7 @@ Subpath exports in `package.json` expose the Svelte UI components and non-Tauri 
 
 Exported subpaths include:
 
-- Components: `cdplayer/components/PlayerView`, `AppControls`, `AlbumHeader`, `CopyfitText`, `CoverViewer`, `DiscSpinner`, `SeekBar`, `TrackTable`, `TransportControls`, `Visualiser`.
+- Components: `cdplayer/components/PlayerView`, `AppControls`, `AlbumHeader`, `CopyfitText`, `CoverViewer`, `DiscSpinner`, `SeekBar`, `TrackTable`, `TransportControls`, `Visualiser`, `WindowControls`.
 - Helpers and types: `cdplayer/components/TrackTable/trackRows`, `cdplayer/visualisers/visualiserCatalogue`, `cdplayer/visualisers/butterchurnPresets`, `cdplayer/theme/coverColours/extractCoverColours`, `cdplayer/theme/coverColours/pickCoverColours`, `cdplayer/transitions/riseFade`, `cdplayer/transitions/withViewTransition`, `cdplayer/playback/WebAudioHandler`, `cdplayer/playback/format`, `cdplayer/metadata/types`.
 
 ## Behaviour
